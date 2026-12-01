@@ -40,7 +40,9 @@ async fn follow_room(state: &AppState, stream_id: &str, room: &ReadRoom) -> AppR
     Ok(())
 }
 
+/// Follows a join request once its secret checks out, so only its requester hears the decision.
 async fn follow_request(state: &AppState, stream_id: &str, request: &WatchRequest) -> AppResult<()> {
+    watched_status(state, request).await?;
     state.hub.follow_request(stream_id, &request.request_id);
     if let Some(status) = watched_status(state, request).await? {
         state.hub.send(stream_id, StreamRecord::Request { request_id: request.request_id.clone(), status });

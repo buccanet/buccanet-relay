@@ -53,6 +53,7 @@ impl<'a> Appender<'a> {
         let change = EpochChange { last_seq: entry.seq as i64, next_epoch: self.room.epoch + 1, member_delta };
         self.state.rooms.advance(&self.room.id, change, &next_access_hash).await?;
         self.state.log.forget_stale_tags(&self.room.id, self.room.epoch + 1).await?;
+        self.state.rooms.forget_nonces(&self.room.id, self.room.epoch + 1).await?;
         self.room.epoch += 1;
         self.room.member_count += member_delta;
         Ok(entry)

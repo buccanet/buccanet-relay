@@ -17,7 +17,7 @@ pub async fn authorize(state: &AppState, room_id: &str, signed: &Signed) -> AppR
     if signed.admin.epoch != room.epoch as u64 {
         return Err(AppError::stale_epoch(room.epoch as u64));
     }
-    if signed.admin.nonce.len() != NONCE_BYTES || !state.rooms.use_nonce(room_id, &signed.admin.nonce).await? {
+    if signed.admin.nonce.len() != NONCE_BYTES || !state.rooms.use_nonce(room_id, signed.admin.epoch, &signed.admin.nonce).await? {
         return Err(AppError::forbidden("This admin request was already used."));
     }
     let action = serde_json::from_str(&signed.payload).map_err(|error| AppError::invalid(format!("admin request: {error}")))?;

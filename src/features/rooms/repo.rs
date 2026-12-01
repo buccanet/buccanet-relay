@@ -1,18 +1,11 @@
 //! Rooms as the relay knows them: a group id, a policy, the position of the log, a member count
 //! and the admins' pseudonymous keys. No member list.
 
-use std::time::Duration;
-
 use buccanet_protocol::api::{AdminKey, RoomPolicy};
 use mongodb::bson::{Binary, DateTime, doc, spec::BinarySubtype};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
-
-use crate::ttl::ensure_ttl;
-
-/// Admin request nonces are kept this long to refuse a replay.
-const NONCE_KEPT: Duration = Duration::from_secs(2 * 86_400);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminKeyDoc {
@@ -69,9 +62,12 @@ pub struct EpochDoc {
     pub from_seq: i64,
 }
 
+/// A nonce an admin request used, kept while its epoch is the room's: a signature covers its epoch, so a request of
+/// an earlier epoch is refused anyway.
 #[derive(Serialize, Deserialize)]
 struct NonceDoc {
     room_id: String,
+    epoch: i64,
     #[serde(with = "serde_bytes")]
     nonce: Vec<u8>,
     created_at: DateTime,
@@ -143,9 +139,9 @@ impl RoomsRepo {
         self.rooms.update_one(doc! { "_id": id }, doc! { "$set": { "listed": listed } }).await.map(|_| ())
     }
 
-    /// Records an admin request nonce; false when the room saw it already.
-    pub async fn use_nonce(&self, room_id: &str, nonce: &[u8]) -> mongodb::error::Result<bool> {
-        let entry = NonceDoc { room_id: room_id.into(), nonce: nonce.to_vec(), created_at: DateTime::now() };
+    /// Records an admin request nonce of an epoch; false when the room saw it already.
+    pub async fn use_nonce(&self, room_id: &str, epoch: u64, nonce: &[u8]) -> mongodb::error::Result<bool> {
+        let entry = NonceDoc { room_id: room_id.into(), epoch: epoch as i64, nonce: nonce.to_vec(), created_at: DateTime::now() };
         match self.nonces.insert_one(&entry).await {
             Ok(_) => Ok(true),
             Err(error) if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Write(_)) => Ok(false),
@@ -153,12 +149,20 @@ impl RoomsRepo {
         }
     }
 
+    /// Forgets the nonces of epochs a room left.
+    pub async fn forget_nonces(&self, room_id: &str, before_epoch: i64) -> mongodb::error::Result<()> {
+        self.nonces.delete_many(doc! { "room_id": room_id, "epoch": { "$lt": before_epoch } }).await.map(|_| ())
+    }
+
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
         let unique = || IndexOptions::builder().unique(true).build();
         self.rooms.create_index(IndexModel::builder().keys(doc! { "group_id": 1 }).options(unique()).build()).await?;
         self.epochs.create_index(IndexModel::builder().keys(doc! { "room_id": 1, "epoch": 1 }).options(unique()).build()).await?;
         self.nonces.create_index(IndexModel::builder().keys(doc! { "room_id": 1, "nonce": 1 }).options(unique()).build()).await?;
-        ensure_ttl(&self.nonces, "created_at", NONCE_KEPT).await?;
+        // Nonces lived two days until 1 December 2026, which let a room that stayed in one epoch longer take a replay.
+        if self.nonces.list_index_names().await?.iter().any(|name| name == "created_at_1") {
+            self.nonces.drop_index("created_at_1").await?;
+        }
         Ok(())
     }
 }
