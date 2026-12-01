@@ -1,7 +1,7 @@
 //! Transport only: routing, extraction, security headers and CORS.
 
 mod devices;
-mod listings;
+mod joins;
 mod rooms;
 mod stream;
 
@@ -42,7 +42,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let api = Router::new()
         .merge(devices::routes())
         .merge(rooms::routes())
-        .merge(listings::routes())
+        .merge(joins::routes())
         .merge(stream::routes())
         .fallback(|| async { AppError::not_found("This route") })
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
@@ -57,11 +57,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
 
 fn cors(config: &Config) -> CorsLayer {
     let origin = HeaderValue::from_str(&config.public_origin).expect("PUBLIC_ORIGIN is a valid header value");
-    CorsLayer::new().allow_origin(origin).allow_methods([Method::GET, Method::POST]).allow_headers([
-        AUTHORIZATION,
-        CONTENT_TYPE,
-        HeaderName::from_static("last-event-id"),
-    ])
+    CorsLayer::new().allow_origin(origin).allow_methods([Method::GET, Method::POST]).allow_headers([AUTHORIZATION, CONTENT_TYPE])
 }
 
 fn security_headers(app: Router) -> Router {

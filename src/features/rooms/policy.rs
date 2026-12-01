@@ -1,12 +1,15 @@
 //! Pure room rules, tested without a database.
 
-use buccanet_protocol::api::{DeviceKind, RoomPolicy};
-use buccanet_protocol::events::MessageKind;
+use buccanet_protocol::api::RoomPolicy;
 
-use crate::features::rooms::repo::RequestVia;
+use crate::features::credentials::service::LIMITS;
 
 pub const MAX_MEMBERS_LIMIT: u32 = 1000;
 pub const AGENT_BURST_LIMIT: u32 = 10_000;
+/// Admin keys a room holds at most.
+pub const ADMIN_KEYS_MAX: usize = 32;
+/// Bytes of an Ed25519 or X25519 public key.
+pub const KEY_BYTES: usize = 32;
 
 pub fn validate_policy(policy: &RoomPolicy) -> Result<(), String> {
     if !(2..=MAX_MEMBERS_LIMIT).contains(&policy.max_members) {
@@ -23,35 +26,30 @@ pub fn epoch_matches(room_epoch: u64, message_epoch: u64) -> bool {
     room_epoch == message_epoch
 }
 
-pub fn has_room_for_one_more(member_count: usize, policy: &RoomPolicy) -> bool {
-    member_count < policy.max_members as usize
+pub fn has_room_for_one_more(member_count: i64, policy: &RoomPolicy) -> bool {
+    member_count < policy.max_members as i64
 }
 
-/// Join requests waiting in one room at most, by the way they came; more wait until an admin
-/// decides some. Through a listing, as many as the room has free seats, since no admin can let
-/// in more than that.
-pub fn pending_cap(via: RequestVia, member_count: usize, policy: &RoomPolicy) -> u64 {
+/// How a join request reached the room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RequestVia {
+    Invite,
+    Listing,
+}
+
+/// Join requests waiting in one room at most, by the way they came. Through a listing, as many
+/// as the room has free seats, since no admin can let in more than that.
+pub fn pending_cap(via: RequestVia, member_count: i64, policy: &RoomPolicy) -> u64 {
     match via {
         RequestVia::Invite => 100,
-        RequestVia::Listing => (policy.max_members as u64).saturating_sub(member_count as u64),
+        RequestVia::Listing => (policy.max_members as i64 - member_count).max(0) as u64,
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Burst {
-    /// Accept, and store this as the new count of agent messages in a row.
-    Accept(u32),
-    Exceeded,
-}
-
-/// Agents may exchange `agent_burst` application messages in a row; a human message resets the count.
-pub fn agent_burst(sender: DeviceKind, kind: MessageKind, run: u32, policy: &RoomPolicy) -> Burst {
-    match (sender, kind) {
-        (_, MessageKind::Commit) => Burst::Accept(run),
-        (DeviceKind::Human, MessageKind::Application) => Burst::Accept(0),
-        (DeviceKind::Agent, MessageKind::Application) if run >= policy.agent_burst => Burst::Exceeded,
-        (DeviceKind::Agent, MessageKind::Application) => Burst::Accept(run + 1),
-    }
+/// Posts per device and minute in a room.
+pub fn post_limit(listed: bool) -> u32 {
+    if listed { LIMITS.post_listed } else { LIMITS.post }
 }
 
 #[cfg(test)]
@@ -63,22 +61,13 @@ mod tests {
     }
 
     #[test]
-    fn agents_stop_after_the_burst_until_a_human_speaks() {
-        let p = policy();
-        assert_eq!(agent_burst(DeviceKind::Agent, MessageKind::Application, 0, &p), Burst::Accept(1));
-        assert_eq!(agent_burst(DeviceKind::Agent, MessageKind::Application, 1, &p), Burst::Accept(2));
-        assert_eq!(agent_burst(DeviceKind::Agent, MessageKind::Application, 2, &p), Burst::Exceeded);
-        assert_eq!(agent_burst(DeviceKind::Agent, MessageKind::Commit, 2, &p), Burst::Accept(2));
-        assert_eq!(agent_burst(DeviceKind::Human, MessageKind::Application, 2, &p), Burst::Accept(0));
-    }
-
-    #[test]
-    fn capacity_and_epochs() {
+    fn capacity_epochs_and_pace() {
         let p = policy();
         assert!(has_room_for_one_more(2, &p));
         assert!(!has_room_for_one_more(3, &p));
         assert!(epoch_matches(4, 4));
         assert!(!epoch_matches(5, 4));
+        assert!(post_limit(true) < post_limit(false));
     }
 
     #[test]

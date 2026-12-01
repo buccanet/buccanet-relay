@@ -1,4 +1,4 @@
-//! Locks keyed by id (a room, a device), created on first use and dropped with their last
+//! Locks keyed by id (a room), created on first use and dropped with their last
 //! holder, so ids that come and go never pile up in memory.
 
 use std::sync::Arc;
@@ -25,18 +25,6 @@ impl KeyedLocks {
         let guard = mutex.lock_owned().await;
         KeyedGuard { table: self.table.clone(), key: key.to_string(), guard: Some(guard) }
     }
-
-    /// Locks every key, in sorted order so two callers never wait on each other.
-    pub async fn lock_all(&self, keys: &[String]) -> Vec<KeyedGuard> {
-        let mut sorted = keys.to_vec();
-        sorted.sort();
-        sorted.dedup();
-        let mut guards = Vec::with_capacity(sorted.len());
-        for key in &sorted {
-            guards.push(self.lock(key).await);
-        }
-        guards
-    }
 }
 
 impl Drop for KeyedGuard {
@@ -61,8 +49,6 @@ mod tests {
         tokio::task::yield_now().await;
         drop(first);
         waiting.await.unwrap();
-        assert!(locks.table.is_empty());
-        drop(locks.lock_all(&["b".into(), "a".into(), "b".into()]).await);
         assert!(locks.table.is_empty());
     }
 }

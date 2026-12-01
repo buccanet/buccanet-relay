@@ -51,7 +51,7 @@ impl AppError {
         Self::new(
             StatusCode::CONFLICT,
             codes::STALE_EPOCH,
-            format!("The room is at epoch {room_epoch}. Catch up from your inbox and send again."),
+            format!("The room is at epoch {room_epoch}. Catch up with the room's log and send again."),
         )
     }
 }

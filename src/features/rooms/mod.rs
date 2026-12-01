@@ -1,8 +1,5 @@
-pub mod admins;
-pub mod commits;
-pub mod joins;
-pub mod listings;
+pub mod access;
+pub mod admin_auth;
 pub mod policy;
-pub mod posting;
 pub mod repo;
 pub mod service;

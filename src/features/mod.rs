@@ -1,3 +1,9 @@
+pub mod admin;
+pub mod credentials;
 pub mod delivery;
 pub mod devices;
+pub mod joins;
+pub mod keys;
+pub mod listings;
+pub mod log;
 pub mod rooms;

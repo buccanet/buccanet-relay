@@ -5,10 +5,13 @@ use axum::http::HeaderName;
 use mongodb::{Client, Database};
 
 use crate::config::Config;
+use crate::features::credentials::repo::CredentialsRepo;
 use crate::features::delivery::hub::Hub;
-use crate::features::delivery::inbox::InboxRepo;
-use crate::features::delivery::messages::MessagesRepo;
 use crate::features::devices::repo::DevicesRepo;
+use crate::features::joins::repo::JoinsRepo;
+use crate::features::keys::{self, KeysError, RelayKeys};
+use crate::features::listings::repo::ListingsRepo;
+use crate::features::log::repo::LogRepo;
 use crate::features::rooms::repo::RoomsRepo;
 use crate::limits::RateLimiter;
 use crate::locks::{KeyedGuard, KeyedLocks};
@@ -16,24 +19,25 @@ use crate::locks::{KeyedGuard, KeyedLocks};
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Every limit the relay enforces without reading content.
+/// The limits the relay keeps in memory, by device token, client address or room. The limits per
+/// member of a room are anonymous credentials (`features/credentials`).
 pub struct Limits {
-    /// Requests per device.
+    /// Requests per device on the routes that take a device token.
     pub device: RateLimiter,
     /// New devices per client address.
     pub register: RateLimiter,
     /// Invite previews and listing reads per client address; they need no device.
     pub preview: RateLimiter,
-    /// Join requests per device.
+    /// Rooms created per client address.
+    pub create: RateLimiter,
+    /// Join requests per client address.
     pub join: RateLimiter,
-    /// Join requests through a listing per client address, which a device costs nothing to add to.
-    pub listing_join: RateLimiter,
     /// Messages per room.
     pub room: RateLimiter,
-    /// Messages per device in a listed room, keyed by room and device.
-    pub listed: RateLimiter,
-    /// Bytes of sealed messages per device.
-    pub upload: RateLimiter,
+    /// Messages per client address, a second line behind the credentials.
+    pub post_address: RateLimiter,
+    /// Admin requests and reads per client address.
+    pub member: RateLimiter,
 }
 
 impl Limits {
@@ -42,21 +46,29 @@ impl Limits {
             device: RateLimiter::new(600, MINUTE),
             register: RateLimiter::new(30, HOUR),
             preview: RateLimiter::new(120, MINUTE),
-            join: RateLimiter::new(20, HOUR),
-            listing_join: RateLimiter::new(10, HOUR),
+            create: RateLimiter::new(30, HOUR),
+            join: RateLimiter::new(30, HOUR),
             room: RateLimiter::new(300, MINUTE),
-            listed: RateLimiter::new(12, MINUTE),
-            upload: RateLimiter::new(50 * 1024 * 1024, HOUR),
+            post_address: RateLimiter::new(600, MINUTE),
+            member: RateLimiter::new(1200, MINUTE),
         }
     }
 
     fn sweep(&self) {
         let limiters =
-            [&self.device, &self.register, &self.preview, &self.join, &self.listing_join, &self.room, &self.listed, &self.upload];
+            [&self.device, &self.register, &self.preview, &self.create, &self.join, &self.room, &self.post_address, &self.member];
         for limiter in limiters {
             limiter.sweep();
         }
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StateError {
+    #[error("database: {0}")]
+    Database(#[from] mongodb::error::Error),
+    #[error("relay keys: {0}")]
+    Keys(#[from] KeysError),
 }
 
 /// Shared by every request. Cheap to clone.
@@ -66,57 +78,55 @@ pub struct AppState {
     pub public_origin: Arc<str>,
     /// Header the reverse proxy sets to the client's address, when one is in front.
     pub client_ip_header: Option<HeaderName>,
+    pub keys: Arc<RelayKeys>,
     pub devices: DevicesRepo,
+    pub credentials: CredentialsRepo,
     pub rooms: RoomsRepo,
-    pub messages: MessagesRepo,
-    pub inbox: InboxRepo,
+    pub log: LogRepo,
+    pub joins: JoinsRepo,
+    pub listings: ListingsRepo,
     pub hub: Hub,
     room_locks: KeyedLocks,
-    device_locks: KeyedLocks,
     pub limits: Arc<Limits>,
 }
 
 impl AppState {
-    pub async fn connect(config: &Config) -> Result<Self, mongodb::error::Error> {
+    pub async fn connect(config: &Config) -> Result<Self, StateError> {
         let client = Client::with_uri_str(&config.mongodb_uri).await?;
         let db: Database = client.database(&config.mongodb_db);
         let ttl = Duration::from_secs(config.message_ttl_days * 86_400);
-        let (devices, messages, hub) = (DevicesRepo::new(&db), MessagesRepo::new(&db, ttl), Hub::default());
         Ok(Self {
             public_origin: Arc::from(config.public_origin.trim_end_matches('/')),
             client_ip_header: config.client_ip_header.clone(),
-            inbox: InboxRepo::new(&db, ttl, devices.clone(), messages.clone(), hub.clone()),
+            keys: keys::load(&db).await?,
+            devices: DevicesRepo::new(&db),
+            credentials: CredentialsRepo::new(&db),
             rooms: RoomsRepo::new(&db),
-            devices,
-            messages,
-            hub,
+            log: LogRepo::new(&db, ttl),
+            joins: JoinsRepo::new(&db),
+            listings: ListingsRepo::new(&db),
+            hub: Hub::default(),
             room_locks: KeyedLocks::default(),
-            device_locks: KeyedLocks::default(),
             limits: Arc::new(Limits::new()),
         })
     }
 
     pub async fn ensure_indexes(&self) -> Result<(), mongodb::error::Error> {
         self.devices.ensure_indexes().await?;
+        self.credentials.ensure_indexes().await?;
         self.rooms.ensure_indexes().await?;
-        self.messages.ensure_indexes().await?;
-        self.inbox.ensure_indexes().await
+        self.log.ensure_indexes().await?;
+        self.joins.ensure_indexes().await?;
+        self.listings.ensure_indexes().await
     }
 
-    /// Serializes every state change of one room: epochs and seqs never race. Take it only
-    /// once the caller is known to belong to the room.
+    /// Serializes every change of one room's log: epochs and seqs never race.
     pub async fn lock_room(&self, room_id: &str) -> KeyedGuard {
         self.room_locks.lock(room_id).await
     }
 
-    /// Serializes the changes one device makes to what it holds across rooms, such as its listings.
-    pub async fn lock_device(&self, device_id: &str) -> KeyedGuard {
-        self.device_locks.lock(device_id).await
-    }
-
-    /// Drops what the limits and the hub keep for keys no longer in use.
+    /// Drops what the limits keep for keys no longer in use.
     pub fn sweep(&self) {
         self.limits.sweep();
-        self.hub.sweep();
     }
 }

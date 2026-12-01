@@ -1,6 +1,8 @@
-use buccanet_protocol::api::DeviceKind;
+//! Devices: a signing key and a token. The relay keeps no name, no kind and no list of the
+//! rooms a device is in.
+
 use mongodb::bson::{DateTime, doc};
-use mongodb::options::{IndexOptions, ReturnDocument};
+use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
@@ -10,11 +12,7 @@ pub struct DeviceDoc {
     pub id: String,
     #[serde(with = "serde_bytes")]
     pub public_key: Vec<u8>,
-    pub kind: DeviceKind,
-    pub name: String,
     pub token_hash: String,
-    /// Last cursor handed out in this device's inbox.
-    pub inbox_seq: i64,
     pub created_at: DateTime,
 }
 
@@ -32,27 +30,8 @@ impl DevicesRepo {
         self.col.insert_one(device).await.map(|_| ())
     }
 
-    pub async fn by_id(&self, id: &str) -> mongodb::error::Result<Option<DeviceDoc>> {
-        self.col.find_one(doc! { "_id": id }).await
-    }
-
-    pub async fn by_ids(&self, ids: &[String]) -> mongodb::error::Result<Vec<DeviceDoc>> {
-        use futures::TryStreamExt;
-        self.col.find(doc! { "_id": { "$in": ids } }).await?.try_collect().await
-    }
-
     pub async fn by_token_hash(&self, token_hash: &str) -> mongodb::error::Result<Option<DeviceDoc>> {
         self.col.find_one(doc! { "token_hash": token_hash }).await
-    }
-
-    /// Reserves the next inbox cursor of a device.
-    pub async fn next_inbox_cursor(&self, id: &str) -> mongodb::error::Result<Option<i64>> {
-        let updated = self
-            .col
-            .find_one_and_update(doc! { "_id": id }, doc! { "$inc": { "inbox_seq": 1 } })
-            .return_document(ReturnDocument::After)
-            .await?;
-        Ok(updated.map(|device| device.inbox_seq))
     }
 
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {

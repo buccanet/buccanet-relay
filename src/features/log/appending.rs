@@ -1,0 +1,80 @@
+//! Appends to a room's log under the room lock, then hands the new entries to the open streams
+//! that follow the room.
+
+use buccanet_protocol::framing::read_framing;
+use buccanet_protocol::log::{LogBody, LogEntry, MessageKind};
+
+use crate::error::{AppError, AppResult};
+use crate::features::log::repo::EntryDoc;
+use crate::features::rooms::policy::epoch_matches;
+use crate::features::rooms::repo::{EpochChange, RoomDoc};
+use crate::locks::KeyedGuard;
+use crate::state::AppState;
+
+/// Entries appended to one room while its lock is held.
+pub struct Appender<'a> {
+    state: &'a AppState,
+    room: RoomDoc,
+    appended: Vec<LogEntry>,
+    _guard: KeyedGuard,
+}
+
+impl<'a> Appender<'a> {
+    /// Locks the room and reads it again under the lock.
+    pub async fn lock(state: &'a AppState, room_id: &str) -> AppResult<Appender<'a>> {
+        let guard = state.lock_room(room_id).await;
+        let room = state.rooms.by_id(room_id).await?.ok_or_else(|| AppError::not_found("This room"))?;
+        Ok(Self { state, room, appended: Vec::new(), _guard: guard })
+    }
+
+    pub fn room(&self) -> &RoomDoc {
+        &self.room
+    }
+
+    /// Appends an entry of the current epoch.
+    pub async fn push(&mut self, body: LogBody, client_message_id: Option<String>) -> AppResult<LogEntry> {
+        let entry = LogEntry { seq: (self.room.last_seq + 1) as u64, epoch: self.room.epoch as u64, body };
+        self.state.log.insert(&EntryDoc::new(&self.room.id, &entry, client_message_id)).await?;
+        self.state.rooms.set_last_seq(&self.room.id, entry.seq as i64).await?;
+        self.room.last_seq = entry.seq as i64;
+        self.appended.push(entry.clone());
+        Ok(entry)
+    }
+
+    /// Appends a commit of the current epoch and moves the room to the next one, whose access
+    /// hash the committer sent; the member count moves by `member_delta`.
+    pub async fn commit(&mut self, commit: Vec<u8>, next_access_hash: Vec<u8>, member_delta: i64) -> AppResult<LogEntry> {
+        check_commit(&self.room, &commit)?;
+        if next_access_hash.len() != 32 {
+            return Err(AppError::invalid("nextAccessHash is 32 bytes."));
+        }
+        let body = LogBody::Message { kind: MessageKind::Commit, mls_message: commit, next_access_hash: Some(next_access_hash.clone()) };
+        let entry = self.push(body, None).await?;
+        let change = EpochChange { last_seq: entry.seq as i64, next_epoch: self.room.epoch + 1, member_delta };
+        self.state.rooms.advance(&self.room.id, change, &next_access_hash).await?;
+        self.state.log.forget_stale_tags(&self.room.id, self.room.epoch + 1).await?;
+        self.room.epoch += 1;
+        self.room.member_count += member_delta;
+        Ok(entry)
+    }
+
+    /// Hands the appended entries to the streams following the room; the lock is released after.
+    pub fn publish(self) -> RoomDoc {
+        for entry in self.appended {
+            self.state.hub.publish_entry(&self.room.id, entry);
+        }
+        self.room
+    }
+}
+
+/// Checks that `commit` is a commit of this room at its current epoch.
+fn check_commit(room: &RoomDoc, commit: &[u8]) -> AppResult<()> {
+    let framing = read_framing(commit).map_err(|error| AppError::invalid(error.to_string()))?;
+    if framing.group_id != room.group_id || framing.kind != MessageKind::Commit {
+        return Err(AppError::invalid("Expected a commit of this room."));
+    }
+    if !epoch_matches(room.epoch as u64, framing.epoch) {
+        return Err(AppError::stale_epoch(room.epoch as u64));
+    }
+    Ok(())
+}
