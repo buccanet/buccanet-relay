@@ -7,6 +7,8 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::ttl::ensure_ttl;
+
 /// Entries one read returns at most.
 pub const PAGE: i64 = 200;
 
@@ -154,8 +156,7 @@ impl LogRepo {
             IndexOptions::builder().unique(true).partial_filter_expression(doc! { "client_message_id": { "$exists": true } }).build();
         let retry = doc! { "room_id": 1, "client_message_id": 1 };
         self.entries.create_index(IndexModel::builder().keys(retry).options(retry_key).build()).await?;
-        let ttl = IndexOptions::builder().expire_after(self.ttl).build();
-        self.entries.create_index(IndexModel::builder().keys(doc! { "created_at": 1 }).options(ttl).build()).await?;
+        ensure_ttl(&self.entries, "created_at", self.ttl).await?;
         let tag_key = doc! { "room_id": 1, "epoch": 1, "tag": 1 };
         self.stale_tags.create_index(IndexModel::builder().keys(tag_key).options(unique()).build()).await?;
         Ok(())

@@ -9,6 +9,8 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::ttl::ensure_ttl;
+
 /// Admin request nonces are kept this long to refuse a replay.
 const NONCE_KEPT: Duration = Duration::from_secs(2 * 86_400);
 
@@ -156,8 +158,7 @@ impl RoomsRepo {
         self.rooms.create_index(IndexModel::builder().keys(doc! { "group_id": 1 }).options(unique()).build()).await?;
         self.epochs.create_index(IndexModel::builder().keys(doc! { "room_id": 1, "epoch": 1 }).options(unique()).build()).await?;
         self.nonces.create_index(IndexModel::builder().keys(doc! { "room_id": 1, "nonce": 1 }).options(unique()).build()).await?;
-        let kept = IndexOptions::builder().expire_after(NONCE_KEPT).build();
-        self.nonces.create_index(IndexModel::builder().keys(doc! { "created_at": 1 }).options(kept).build()).await?;
+        ensure_ttl(&self.nonces, "created_at", NONCE_KEPT).await?;
         Ok(())
     }
 }

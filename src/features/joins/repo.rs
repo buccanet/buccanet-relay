@@ -8,6 +8,8 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::ttl::ensure_ttl;
+
 use crate::features::rooms::policy::RequestVia;
 
 /// Join requests, decided or not, are deleted after this long.
@@ -135,11 +137,9 @@ impl JoinsRepo {
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
         let unique = IndexOptions::builder().unique(true).build();
         self.invites.create_index(IndexModel::builder().keys(doc! { "token_hash": 1 }).options(unique).build()).await?;
-        let invites_ttl = IndexOptions::builder().expire_after(EXPIRED_INVITE_KEPT).build();
-        self.invites.create_index(IndexModel::builder().keys(doc! { "expires_at": 1 }).options(invites_ttl).build()).await?;
+        ensure_ttl(&self.invites, "expires_at", EXPIRED_INVITE_KEPT).await?;
         self.requests.create_index(IndexModel::builder().keys(doc! { "room_id": 1, "state": 1, "created_at": 1 }).build()).await?;
-        let requests_ttl = IndexOptions::builder().expire_after(REQUEST_KEPT).build();
-        self.requests.create_index(IndexModel::builder().keys(doc! { "created_at": 1 }).options(requests_ttl).build()).await?;
+        ensure_ttl(&self.requests, "created_at", REQUEST_KEPT).await?;
         Ok(())
     }
 }

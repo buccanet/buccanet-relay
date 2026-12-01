@@ -5,6 +5,8 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::ttl::ensure_ttl;
+
 /// Issuance records outlive their day by this much, then are deleted.
 const ISSUANCE_KEPT: Duration = Duration::from_secs(3 * 86_400);
 
@@ -64,11 +66,9 @@ impl CredentialsRepo {
         let unique = || IndexOptions::builder().unique(true).build();
         let issuance_key = doc! { "device_id": 1, "day": 1 };
         self.issuances.create_index(IndexModel::builder().keys(issuance_key).options(unique()).build()).await?;
-        let kept = IndexOptions::builder().expire_after(ISSUANCE_KEPT).build();
-        self.issuances.create_index(IndexModel::builder().keys(doc! { "created_at": 1 }).options(kept).build()).await?;
+        ensure_ttl(&self.issuances, "created_at", ISSUANCE_KEPT).await?;
         self.tags.create_index(IndexModel::builder().keys(doc! { "context": 1, "tag": 1 }).options(unique()).build()).await?;
-        let expiry = IndexOptions::builder().expire_after(Duration::ZERO).build();
-        self.tags.create_index(IndexModel::builder().keys(doc! { "expires_at": 1 }).options(expiry).build()).await?;
+        ensure_ttl(&self.tags, "expires_at", Duration::ZERO).await?;
         Ok(())
     }
 }

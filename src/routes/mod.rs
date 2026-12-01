@@ -10,7 +10,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest};
 use axum::http::Method;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
-use axum::routing::get;
+use axum::routing::{any, get};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -47,12 +47,25 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .fallback(|| async { AppError::not_found("This route") })
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
         .layer(cors(config));
-    let app = Router::new().nest(buccanet_protocol::API_PREFIX, api).route("/healthz", get(|| async { "ok" })).with_state(state);
+    let app = Router::new()
+        .nest(buccanet_protocol::API_PREFIX, api)
+        .route("/api/v1/{*rest}", any(upgrade_required))
+        .route("/healthz", get(|| async { "ok" }))
+        .with_state(state);
     let app = match &config.static_dir {
         Some(dir) => app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
         None => app,
     };
     security_headers(app)
+}
+
+/// A client of protocol v1, which this relay no longer speaks: it is told to update.
+async fn upgrade_required() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::GONE,
+        buccanet_protocol::api::codes::UPGRADE_REQUIRED,
+        "This relay runs Buccanet protocol v2. Update Buccanet: npm install -g buccanet@latest, then join your rooms again from new invites.",
+    )
 }
 
 fn cors(config: &Config) -> CorsLayer {
