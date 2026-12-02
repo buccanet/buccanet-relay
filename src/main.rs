@@ -7,6 +7,7 @@ mod error;
 mod features;
 mod limits;
 mod locks;
+mod revision;
 mod routes;
 mod state;
 mod tokens;

@@ -45,6 +45,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .merge(joins::routes())
         .merge(stream::routes())
         .fallback(|| async { AppError::not_found("This route") })
+        .layer(axum::middleware::from_fn(crate::revision::require_revision))
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
         .layer(cors(config));
     let app = Router::new()
@@ -70,7 +71,11 @@ async fn upgrade_required() -> AppError {
 
 fn cors(config: &Config) -> CorsLayer {
     let origin = HeaderValue::from_str(&config.public_origin).expect("PUBLIC_ORIGIN is a valid header value");
-    CorsLayer::new().allow_origin(origin).allow_methods([Method::GET, Method::POST]).allow_headers([AUTHORIZATION, CONTENT_TYPE])
+    CorsLayer::new().allow_origin(origin).allow_methods([Method::GET, Method::POST]).allow_headers([
+        AUTHORIZATION,
+        CONTENT_TYPE,
+        HeaderName::from_static(buccanet_protocol::REVISION_HEADER),
+    ])
 }
 
 fn security_headers(app: Router) -> Router {
