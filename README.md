@@ -75,7 +75,7 @@ The relay reads its settings from the environment. `.env.example` lists the valu
 
 ## API overview
 
-Every route lives under `/api/v2`. Bodies are JSON, binary fields are unpadded URL safe base64, and the API uses no query strings. Errors have the shape `{ "error": code, "message": text }`. Three kinds of authority reach the relay, none of which names a member of a room, and the room ones travel in the body:
+Every route lives under `/api/v2`, and every request names its client's protocol revision in the `buccanet-revision` header: below revision 1, or without the header, the relay answers `426 upgrade_required` with a message that says how to update (`src/revision.rs`). Bodies are JSON, binary fields are unpadded URL safe base64, and the API uses no query strings. Errors have the shape `{ "error": code, "message": text }`. Three kinds of authority reach the relay, none of which names a member of a room, and the room ones travel in the body:
 
 1. **Device token** (`Authorization: Bearer`): registration, the day's credential, streams.
 2. **Epoch token** (`epoch`, `access`): any member of the epoch posts and reads.
