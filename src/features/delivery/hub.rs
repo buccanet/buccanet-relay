@@ -30,6 +30,7 @@ struct OpenStream {
     sender: mpsc::Sender<StreamRecord>,
     rooms: Vec<String>,
     requests: Vec<String>,
+    mailboxes: Vec<String>,
 }
 
 #[derive(Default)]
@@ -37,6 +38,7 @@ struct HubInner {
     streams: DashMap<String, OpenStream>,
     rooms: DashMap<String, Vec<Follower>>,
     requests: DashMap<String, Vec<String>>,
+    mailboxes: DashMap<String, Vec<String>>,
     open: DashMap<String, usize>,
     total: AtomicUsize,
 }
@@ -75,7 +77,8 @@ impl Hub {
         inner.total.fetch_add(1, Ordering::SeqCst);
         let stream_id = uuid::Uuid::new_v4().to_string();
         let (sender, receiver) = mpsc::channel(BACKLOG);
-        let stream = OpenStream { device_id: device_id.to_string(), sender, rooms: Vec::new(), requests: Vec::new() };
+        let stream =
+            OpenStream { device_id: device_id.to_string(), sender, rooms: Vec::new(), requests: Vec::new(), mailboxes: Vec::new() };
         inner.streams.insert(stream_id.clone(), stream);
         Some((StreamSlot { hub: self.clone(), stream_id }, receiver))
     }
@@ -89,11 +92,13 @@ impl Hub {
                 followers.is_empty()
             });
         }
-        for request_id in &stream.requests {
-            inner.requests.remove_if_mut(request_id, |_, streams| {
-                streams.retain(|id| id != stream_id);
-                streams.is_empty()
-            });
+        for (index, keys) in [(&inner.requests, &stream.requests), (&inner.mailboxes, &stream.mailboxes)] {
+            for key in keys {
+                index.remove_if_mut(key, |_, streams| {
+                    streams.retain(|id| id != stream_id);
+                    streams.is_empty()
+                });
+            }
         }
         inner.total.fetch_sub(1, Ordering::SeqCst);
         inner.open.remove_if_mut(&stream.device_id, |_, count| {
@@ -116,6 +121,26 @@ impl Hub {
         let mut followers = self.inner.rooms.entry(room_id.to_string()).or_default();
         followers.retain(|follower| follower.stream_id != stream_id);
         followers.push(Follower { stream_id: stream_id.to_string(), epoch, access_hash });
+    }
+
+    /// Follows the letters of a mailbox whose owner showed its secret.
+    pub fn follow_mailbox(&self, stream_id: &str, mailbox_id: &str) {
+        let Some(mut stream) = self.inner.streams.get_mut(stream_id) else { return };
+        if !stream.mailboxes.iter().any(|followed| followed == mailbox_id) {
+            stream.mailboxes.push(mailbox_id.to_string());
+            self.inner.mailboxes.entry(mailbox_id.to_string()).or_default().push(stream_id.to_string());
+        }
+    }
+
+    /// Hands a new letter to the streams following its mailbox; one too far behind is closed and catches up.
+    pub fn publish_letter(&self, mailbox_id: &str, record: StreamRecord) {
+        let streams = match self.inner.mailboxes.get(mailbox_id) {
+            Some(streams) => streams.clone(),
+            None => return,
+        };
+        for stream_id in streams {
+            self.send(&stream_id, record.clone());
+        }
     }
 
     pub fn follow_request(&self, stream_id: &str, request_id: &str) {
@@ -231,6 +256,21 @@ mod tests {
             last = Some(record);
         }
         assert!(matches!(last, Some(StreamRecord::Entry { .. })), "entries still get through");
+    }
+
+    #[test]
+    fn a_letter_reaches_the_streams_of_its_mailbox_until_they_close() {
+        let hub = Hub::default();
+        let (slot, mut receiver) = hub.open("dev").unwrap();
+        hub.follow_mailbox(&slot.stream_id, "box");
+        hub.follow_mailbox(&slot.stream_id, "box");
+        let letter = |id: &str| StreamRecord::Letter { mailbox_id: vec![1], letter_id: id.into(), sealed: vec![2] };
+        hub.publish_letter("box", letter("a"));
+        hub.publish_letter("other", letter("b"));
+        assert!(matches!(receiver.try_recv().unwrap(), StreamRecord::Letter { letter_id, .. } if letter_id == "a"));
+        assert!(receiver.try_recv().is_err(), "a mailbox followed twice gives each letter once");
+        drop(slot);
+        assert!(hub.inner.mailboxes.is_empty());
     }
 
     #[test]

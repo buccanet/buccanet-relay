@@ -6,5 +6,6 @@ pub mod joins;
 pub mod keys;
 pub mod listings;
 pub mod log;
+pub mod mailboxes;
 pub mod rooms;
 pub mod signals;

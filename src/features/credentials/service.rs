@@ -13,7 +13,8 @@ use crate::state::AppState;
 const ISSUANCES_PER_DAY: i64 = 2;
 
 /// The limits this relay counts presentations against, as it publishes them.
-pub const LIMITS: Limits = Limits { post_listed: 12, post: 120, join: 3, create: 20, bytes_per_presentation: 16 * 1024 };
+pub const LIMITS: Limits =
+    Limits { post_listed: 12, post: 120, join: 3, create: 20, bytes_per_presentation: 16 * 1024, mailbox: 3, letter: 10 };
 
 pub fn now_secs() -> u64 {
     (DateTime::now().timestamp_millis() / 1000) as u64
@@ -90,6 +91,25 @@ pub fn joining(room_id: &str) -> Spending {
         limit: LIMITS.join,
         ends_at: ends_in(2 * 86_400),
         over_limit: "This device asked to join this room as often as a day allows. Try again tomorrow.",
+    }
+}
+
+pub fn mailboxing() -> Spending {
+    Spending {
+        context: context::mailbox(today()),
+        limit: LIMITS.mailbox,
+        ends_at: ends_in(2 * 86_400),
+        over_limit: "This device opened as many mailboxes as a day allows. Try again tomorrow.",
+    }
+}
+
+/// Letters to one mailbox, named by its id in base64, during today.
+pub fn lettering(mailbox_id: &str) -> Spending {
+    Spending {
+        context: context::letter(mailbox_id, today()),
+        limit: LIMITS.letter,
+        ends_at: ends_in(2 * 86_400),
+        over_limit: "This device wrote to this mailbox as often as a day allows. Try again tomorrow.",
     }
 }
 

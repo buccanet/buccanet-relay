@@ -12,6 +12,7 @@ use crate::features::joins::repo::JoinsRepo;
 use crate::features::keys::{self, KeysError, RelayKeys};
 use crate::features::listings::repo::ListingsRepo;
 use crate::features::log::repo::LogRepo;
+use crate::features::mailboxes::repo::MailboxesRepo;
 use crate::features::rooms::repo::RoomsRepo;
 use crate::limits::RateLimiter;
 use crate::locks::{KeyedGuard, KeyedLocks};
@@ -41,6 +42,9 @@ pub struct Limits {
     /// Signals per room, and per client address: heartbeats, typing and read positions.
     pub signal_room: RateLimiter,
     pub signal_address: RateLimiter,
+    /// Mailboxes opened and letters posted per client address.
+    pub mailbox_address: RateLimiter,
+    pub letter_address: RateLimiter,
 }
 
 impl Limits {
@@ -56,6 +60,8 @@ impl Limits {
             member: RateLimiter::new(1200, MINUTE),
             signal_room: RateLimiter::new(600, MINUTE),
             signal_address: RateLimiter::new(1200, MINUTE),
+            mailbox_address: RateLimiter::new(30, HOUR),
+            letter_address: RateLimiter::new(120, HOUR),
         }
     }
 
@@ -71,6 +77,8 @@ impl Limits {
             &self.member,
             &self.signal_room,
             &self.signal_address,
+            &self.mailbox_address,
+            &self.letter_address,
         ];
         for limiter in limiters {
             limiter.sweep();
@@ -99,6 +107,7 @@ pub struct AppState {
     pub rooms: RoomsRepo,
     pub log: LogRepo,
     pub joins: JoinsRepo,
+    pub mailboxes: MailboxesRepo,
     pub listings: ListingsRepo,
     pub hub: Hub,
     room_locks: KeyedLocks,
@@ -119,6 +128,7 @@ impl AppState {
             rooms: RoomsRepo::new(&db),
             log: LogRepo::new(&db, ttl),
             joins: JoinsRepo::new(&db),
+            mailboxes: MailboxesRepo::new(&db),
             listings: ListingsRepo::new(&db),
             hub: Hub::default(),
             room_locks: KeyedLocks::default(),
@@ -132,6 +142,7 @@ impl AppState {
         self.rooms.ensure_indexes().await?;
         self.log.ensure_indexes().await?;
         self.joins.ensure_indexes().await?;
+        self.mailboxes.ensure_indexes().await?;
         self.listings.ensure_indexes().await
     }
 

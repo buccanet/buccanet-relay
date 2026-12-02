@@ -30,7 +30,7 @@ async fn relay(State(state): State<AppState>) -> Json<RelayInfo> {
         certificate_key: state.keys.certificate_public.clone(),
         credential_key: state.keys.issuer_public.to_bytes(),
         limits: LIMITS,
-        features: vec![features::SIGNALS.to_string()],
+        features: vec![features::SIGNALS.to_string(), features::MAILBOXES.to_string()],
     })
 }
 
