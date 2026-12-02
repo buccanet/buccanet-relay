@@ -98,7 +98,7 @@ impl AppState {
         Ok(Self {
             public_origin: Arc::from(config.public_origin.trim_end_matches('/')),
             client_ip_header: config.client_ip_header.clone(),
-            keys: keys::load(&db).await?,
+            keys: keys::load(&db, &config.keys_secret).await?,
             devices: DevicesRepo::new(&db),
             credentials: CredentialsRepo::new(&db),
             rooms: RoomsRepo::new(&db),

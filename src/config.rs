@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use axum::http::HeaderName;
 
+use crate::features::keys::KeysSecret;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind: SocketAddr,
@@ -15,6 +17,8 @@ pub struct Config {
     pub static_dir: Option<PathBuf>,
     /// Header holding the client address, set by the reverse proxy in front of the relay.
     pub client_ip_header: Option<HeaderName>,
+    /// Seals the relay's private keys in the database (`features/keys`).
+    pub keys_secret: KeysSecret,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +54,8 @@ impl Config {
                 Ok(name) => Some(HeaderName::try_from(name.as_str()).map_err(|_| ConfigError::Invalid("CLIENT_IP_HEADER", name))?),
                 Err(_) => None,
             },
+            keys_secret: KeysSecret::from_base64(&required("RELAY_KEYS_SECRET")?)
+                .ok_or_else(|| ConfigError::Invalid("RELAY_KEYS_SECRET", "32 bytes in unpadded URL safe base64 expected".into()))?,
         })
     }
 }
