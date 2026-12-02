@@ -7,3 +7,4 @@ pub mod keys;
 pub mod listings;
 pub mod log;
 pub mod rooms;
+pub mod signals;

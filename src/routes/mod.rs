@@ -3,6 +3,7 @@
 mod devices;
 mod joins;
 mod rooms;
+mod signals;
 mod stream;
 
 use axum::Router;
@@ -44,6 +45,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .merge(rooms::routes())
         .merge(joins::routes())
         .merge(stream::routes())
+        .merge(signals::routes())
         .fallback(|| async { AppError::not_found("This route") })
         .layer(axum::middleware::from_fn(crate::revision::require_revision))
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))

@@ -1,6 +1,7 @@
 //! What a stream follows. Each room is checked with its token, then followed and caught up under
 //! the room's lock, so no entry slips between the catch up and the live entries.
 
+use buccanet_protocol::access::access_hash;
 use buccanet_protocol::api::{ReadRoom, Subscribe, WatchRequest};
 use buccanet_protocol::log::StreamRecord;
 
@@ -36,7 +37,7 @@ async fn follow_room(state: &AppState, stream_id: &str, room: &ReadRoom) -> AppR
         }
         after = last;
     }
-    state.hub.follow_room(stream_id, &room.room_id, room.access.epoch);
+    state.hub.follow_room(stream_id, &room.room_id, room.access.epoch, access_hash(&room.access.access));
     Ok(())
 }
 

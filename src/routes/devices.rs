@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use buccanet_protocol::api::{CredentialIssued, DeviceRegistered, IssueCredential, RegisterDevice, RelayInfo};
+use buccanet_protocol::api::{CredentialIssued, DeviceRegistered, IssueCredential, RegisterDevice, RelayInfo, features};
 use buccanet_protocol::certificate::DeviceCertificate;
 use mongodb::bson::DateTime;
 
@@ -30,6 +30,7 @@ async fn relay(State(state): State<AppState>) -> Json<RelayInfo> {
         certificate_key: state.keys.certificate_public.clone(),
         credential_key: state.keys.issuer_public.to_bytes(),
         limits: LIMITS,
+        features: vec![features::SIGNALS.to_string()],
     })
 }
 

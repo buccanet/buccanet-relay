@@ -16,11 +16,13 @@ pub const STREAMS_TOTAL: usize = 20_000;
 /// Records waiting for a slow stream; past it, the stream is closed and its client catches up.
 const BACKLOG: usize = 1024;
 
-/// A stream following one room in one epoch.
+/// A stream following one room in one epoch, with the hash of the epoch's token it showed: a
+/// signal for that epoch is forwarded only when its sender shows the same token.
 #[derive(Clone)]
 struct Follower {
     stream_id: String,
     epoch: u64,
+    access_hash: Vec<u8>,
 }
 
 struct OpenStream {
@@ -106,14 +108,14 @@ impl Hub {
     }
 
     /// Follows a room's entries of `epoch` on a stream, in place of an earlier epoch.
-    pub fn follow_room(&self, stream_id: &str, room_id: &str, epoch: u64) {
+    pub fn follow_room(&self, stream_id: &str, room_id: &str, epoch: u64, access_hash: Vec<u8>) {
         let Some(mut stream) = self.inner.streams.get_mut(stream_id) else { return };
         if !stream.rooms.iter().any(|room| room == room_id) {
             stream.rooms.push(room_id.to_string());
         }
         let mut followers = self.inner.rooms.entry(room_id.to_string()).or_default();
         followers.retain(|follower| follower.stream_id != stream_id);
-        followers.push(Follower { stream_id: stream_id.to_string(), epoch });
+        followers.push(Follower { stream_id: stream_id.to_string(), epoch, access_hash });
     }
 
     pub fn follow_request(&self, stream_id: &str, request_id: &str) {
@@ -130,6 +132,34 @@ impl Hub {
         };
         if full {
             self.close(stream_id);
+        }
+    }
+
+    /// Offers a record a stream may miss: it is dropped when the stream is a quarter from full,
+    /// so signals never close a stream that the room's entries still need.
+    fn offer(&self, stream_id: &str, record: StreamRecord) {
+        if let Some(stream) = self.inner.streams.get(stream_id)
+            && stream.sender.capacity() > BACKLOG / 4
+        {
+            let _ = stream.sender.try_send(record);
+        }
+    }
+
+    /// Hands a sealed signal to the streams following its room in its epoch, when one of them
+    /// showed the token whose hash the sender proves. Nothing is kept: a member offline misses it.
+    pub fn publish_signal(&self, room_id: &str, epoch: u64, access_hash: &[u8], sealed: Vec<u8>) {
+        let followers: Vec<String> = match self.inner.rooms.get(room_id) {
+            Some(followers) => {
+                let of_epoch: Vec<&Follower> = followers.iter().filter(|follower| follower.epoch == epoch).collect();
+                if !of_epoch.iter().any(|follower| follower.access_hash == access_hash) {
+                    return;
+                }
+                of_epoch.iter().map(|follower| follower.stream_id.clone()).collect()
+            }
+            None => return,
+        };
+        for stream_id in followers {
+            self.offer(&stream_id, StreamRecord::Signal { room_id: room_id.to_string(), epoch, sealed: sealed.clone() });
         }
     }
 
@@ -169,7 +199,7 @@ mod tests {
     fn a_stream_gets_its_rooms_entries_of_its_epoch_and_forgets_them_when_closed() {
         let hub = Hub::default();
         let (slot, mut receiver) = hub.open("dev").unwrap();
-        hub.follow_room(&slot.stream_id, "room", 2);
+        hub.follow_room(&slot.stream_id, "room", 2, vec![2]);
         hub.publish_entry("room", entry(5, 1));
         hub.publish_entry("room", entry(6, 2));
         hub.publish_entry("other", entry(7, 2));
@@ -179,6 +209,28 @@ mod tests {
         assert!(hub.owns(&slot.stream_id, "dev") && !hub.owns(&slot.stream_id, "eve"));
         drop(slot);
         assert!(hub.inner.rooms.is_empty() && hub.inner.streams.is_empty() && hub.inner.open.is_empty());
+    }
+
+    #[test]
+    fn a_signal_reaches_its_epoch_with_its_token_and_never_closes_a_stream() {
+        let hub = Hub::default();
+        let (slot, mut receiver) = hub.open("dev").unwrap();
+        hub.follow_room(&slot.stream_id, "room", 2, vec![2]);
+        hub.publish_signal("room", 2, &[9], vec![1]);
+        hub.publish_signal("room", 1, &[2], vec![1]);
+        assert!(receiver.try_recv().is_err(), "a wrong token or epoch reaches nobody");
+        hub.publish_signal("room", 2, &[2], vec![1]);
+        assert!(matches!(receiver.try_recv().unwrap(), StreamRecord::Signal { epoch: 2, .. }));
+        for _ in 0..BACKLOG * 2 {
+            hub.publish_signal("room", 2, &[2], vec![1]);
+        }
+        assert!(hub.owns(&slot.stream_id, "dev"), "a flood of signals leaves the stream open");
+        hub.publish_entry("room", entry(8, 2));
+        let mut last = None;
+        while let Ok(record) = receiver.try_recv() {
+            last = Some(record);
+        }
+        assert!(matches!(last, Some(StreamRecord::Entry { .. })), "entries still get through");
     }
 
     #[test]

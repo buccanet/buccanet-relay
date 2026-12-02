@@ -38,6 +38,9 @@ pub struct Limits {
     pub post_address: RateLimiter,
     /// Admin requests and reads per client address.
     pub member: RateLimiter,
+    /// Signals per room, and per client address: heartbeats, typing and read positions.
+    pub signal_room: RateLimiter,
+    pub signal_address: RateLimiter,
 }
 
 impl Limits {
@@ -51,12 +54,24 @@ impl Limits {
             room: RateLimiter::new(300, MINUTE),
             post_address: RateLimiter::new(600, MINUTE),
             member: RateLimiter::new(1200, MINUTE),
+            signal_room: RateLimiter::new(600, MINUTE),
+            signal_address: RateLimiter::new(1200, MINUTE),
         }
     }
 
     fn sweep(&self) {
-        let limiters =
-            [&self.device, &self.register, &self.preview, &self.create, &self.join, &self.room, &self.post_address, &self.member];
+        let limiters = [
+            &self.device,
+            &self.register,
+            &self.preview,
+            &self.create,
+            &self.join,
+            &self.room,
+            &self.post_address,
+            &self.member,
+            &self.signal_room,
+            &self.signal_address,
+        ];
         for limiter in limiters {
             limiter.sweep();
         }
