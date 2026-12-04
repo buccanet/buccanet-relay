@@ -13,8 +13,17 @@ use crate::state::AppState;
 const ISSUANCES_PER_DAY: i64 = 2;
 
 /// The limits this relay counts presentations against, as it publishes them.
-pub const LIMITS: Limits =
-    Limits { post_listed: 12, post: 120, join: 3, create: 20, bytes_per_presentation: 16 * 1024, mailbox: 3, letter: 10 };
+pub const LIMITS: Limits = Limits {
+    post_listed: 12,
+    post: 120,
+    join: 3,
+    create: 20,
+    bytes_per_presentation: 16 * 1024,
+    mailbox: 3,
+    letter: 10,
+    handle: 5,
+    handle_claim: 10,
+};
 
 pub fn now_secs() -> u64 {
     (DateTime::now().timestamp_millis() / 1000) as u64
@@ -110,6 +119,24 @@ pub fn lettering(mailbox_id: &str) -> Spending {
         limit: LIMITS.letter,
         ends_at: ends_in(2 * 86_400),
         over_limit: "This device wrote to this mailbox as often as a day allows. Try again tomorrow.",
+    }
+}
+
+pub fn leaving_handles() -> Spending {
+    Spending {
+        context: context::handle(today()),
+        limit: LIMITS.handle,
+        ends_at: ends_in(2 * 86_400),
+        over_limit: "This device left as many friend names as a day allows. Try again tomorrow.",
+    }
+}
+
+pub fn claiming_handles() -> Spending {
+    Spending {
+        context: context::handle_claim(today()),
+        limit: LIMITS.handle_claim,
+        ends_at: ends_in(2 * 86_400),
+        over_limit: "This device claimed as many friend names as a day allows. Try again tomorrow.",
     }
 }
 

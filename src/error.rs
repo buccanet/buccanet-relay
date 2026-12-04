@@ -43,6 +43,16 @@ impl AppError {
         Self::new(StatusCode::TOO_MANY_REQUESTS, codes::RATE_LIMITED, message)
     }
 
+    /// A friend name holds a card already: the client draws another name.
+    pub fn handle_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, codes::HANDLE_TAKEN, "This friend name is in use. Draw another one.")
+    }
+
+    /// No card waits under this friend name: it was never left, was claimed already or expired.
+    pub fn handle_unknown() -> Self {
+        Self::new(StatusCode::NOT_FOUND, codes::HANDLE_UNKNOWN, "No one waits under this friend name. It works once and for ten minutes.")
+    }
+
     pub fn too_many_streams() -> Self {
         Self::rate_limited("This device has too many open streams. Close one first.")
     }

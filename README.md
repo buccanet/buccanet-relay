@@ -98,7 +98,12 @@ Every route lives under `/api/v2`, and every request names its client's protocol
 | `GET /listings/:slug` | Read a listed room, with the admins' request keys |
 | `POST /listings/:slug/requests` | Ask to join a listed room with a sealed request |
 | `POST /requests/:requestId` | Read where a join request stands, with its secret |
-| `POST /stream`, `POST /stream/:streamId/subscribe` | Follow rooms and requests live over Server Sent Events |
+| `POST /stream`, `POST /stream/:streamId/subscribe` | Follow rooms, requests and mailboxes live over Server Sent Events |
+| `POST /signals` | Forward a sealed signal (presence, typing, read position, an agent's step) to the members online, keeping nothing |
+| `POST /mailboxes`, `POST /mailboxes/delete` | Open a sealed mailbox under a random id, or delete it with its secret |
+| `POST /letters`, `POST /letters/delete` | Leave a sealed letter in a mailbox, or delete handled letters with the mailbox's secret |
+| `POST /handles` | Leave a sealed card under a one time friend name's id for 10 minutes (`409 handle_taken` while one lives there) |
+| `POST /handles/claim` | Take the card under a friend name's id and delete it (`404 handle_unknown` once claimed or expired) |
 
 The full contract is in [docs/PROTOCOL.md](https://github.com/buccanet/buccanet/blob/main/docs/PROTOCOL.md) of the core repository, and what the relay learns in [docs/PRIVACY.md](https://github.com/buccanet/buccanet/blob/main/docs/PRIVACY.md).
 
@@ -112,6 +117,10 @@ The relay counts each device's pace through anonymous credential presentations, 
 | Messages per device, elsewhere | 120 a minute, counted anonymously |
 | Join requests per device and room | 3 a day, counted anonymously |
 | Rooms created per device | 20 a day, counted anonymously |
+| Mailboxes opened per device | 3 a day, counted anonymously |
+| Letters per device and mailbox | 10 a day, counted anonymously |
+| Friend names left per device | 5 a day, counted anonymously |
+| Friend names claimed per device | 10 a day, counted anonymously |
 | Requests per device token | 600 a minute |
 | New devices per client address | 30 an hour |
 | New rooms per client address | 30 an hour |
@@ -121,7 +130,16 @@ The relay counts each device's pace through anonymous credential presentations, 
 | Join requests waiting in a room, through a listing | as many as the room has free seats |
 | Messages per room | 300 a minute |
 | Messages per client address | 600 a minute |
+| Signals per room | 600 a minute |
+| Signals per client address | 1,200 a minute |
+| Mailboxes opened per client address | 30 an hour |
+| Letters per client address | 120 an hour |
+| Friend names left per client address | 30 an hour |
+| Friend names claimed per client address | 60 an hour |
 | Size of one sealed message | 100 KB |
+| Size of one sealed signal | 1 KB |
+| Size of one sealed letter | 16 KB |
+| Size of one friend name's sealed card | 32 KB |
 | Size of one request body | 256 KB |
 | Live streams | 4 per device, 20,000 per relay |
 
@@ -163,7 +181,7 @@ No. Clients seal every message with MLS (RFC 9420) before sending it, and the re
 
 ### How long are messages kept?
 
-The relay keeps sealed messages for `MESSAGE_TTL_DAYS`, 30 days in the Docker image and in production. MongoDB TTL indexes delete them after that. Join requests are deleted after two days, and an expired invite after 7 more days.
+The relay keeps sealed messages for `MESSAGE_TTL_DAYS`, 30 days in the Docker image and in production. MongoDB TTL indexes delete them after that. Join requests are deleted after two days, an expired invite after 7 more days, a letter after 7 days, and a friend name's card at its first claim or after 10 minutes.
 
 ### Which license is the relay under?
 
@@ -171,7 +189,7 @@ The relay is licensed under the GNU Affero General Public License 3.0. If you ru
 
 ### What database does the relay need?
 
-MongoDB. The relay creates its collections, its keys and its indexes at startup, including the TTL indexes that expire messages, join requests, invites, credential tags and admin nonces.
+MongoDB. The relay creates its collections, its keys and its indexes at startup, including the TTL indexes that expire messages, join requests, invites, credential tags, admin nonces, letters and friend name cards.
 
 ### How do clients receive messages in real time?
 

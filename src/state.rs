@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::features::credentials::repo::CredentialsRepo;
 use crate::features::delivery::hub::Hub;
 use crate::features::devices::repo::DevicesRepo;
+use crate::features::handles::repo::HandlesRepo;
 use crate::features::joins::repo::JoinsRepo;
 use crate::features::keys::{self, KeysError, RelayKeys};
 use crate::features::listings::repo::ListingsRepo;
@@ -45,6 +46,10 @@ pub struct Limits {
     /// Mailboxes opened and letters posted per client address.
     pub mailbox_address: RateLimiter,
     pub letter_address: RateLimiter,
+    /// Friend names left and claimed per client address, a second line behind the credentials
+    /// against anyone who tries names.
+    pub handle_address: RateLimiter,
+    pub handle_claim_address: RateLimiter,
 }
 
 impl Limits {
@@ -62,6 +67,8 @@ impl Limits {
             signal_address: RateLimiter::new(1200, MINUTE),
             mailbox_address: RateLimiter::new(30, HOUR),
             letter_address: RateLimiter::new(120, HOUR),
+            handle_address: RateLimiter::new(30, HOUR),
+            handle_claim_address: RateLimiter::new(60, HOUR),
         }
     }
 
@@ -79,6 +86,8 @@ impl Limits {
             &self.signal_address,
             &self.mailbox_address,
             &self.letter_address,
+            &self.handle_address,
+            &self.handle_claim_address,
         ];
         for limiter in limiters {
             limiter.sweep();
@@ -108,6 +117,7 @@ pub struct AppState {
     pub log: LogRepo,
     pub joins: JoinsRepo,
     pub mailboxes: MailboxesRepo,
+    pub handles: HandlesRepo,
     pub listings: ListingsRepo,
     pub hub: Hub,
     room_locks: KeyedLocks,
@@ -129,6 +139,7 @@ impl AppState {
             log: LogRepo::new(&db, ttl),
             joins: JoinsRepo::new(&db),
             mailboxes: MailboxesRepo::new(&db),
+            handles: HandlesRepo::new(&db),
             listings: ListingsRepo::new(&db),
             hub: Hub::default(),
             room_locks: KeyedLocks::default(),
@@ -143,6 +154,7 @@ impl AppState {
         self.log.ensure_indexes().await?;
         self.joins.ensure_indexes().await?;
         self.mailboxes.ensure_indexes().await?;
+        self.handles.ensure_indexes().await?;
         self.listings.ensure_indexes().await
     }
 
