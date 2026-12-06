@@ -35,7 +35,7 @@ A pull request passes `cargo fmt --check`, `cargo clippy --all-targets` and `car
 
 The relay is licensed under the GNU Affero General Public License 3.0 ([LICENSE](LICENSE)). By opening a pull request, you agree that your contribution is licensed under AGPL 3.0.
 
-The copyright holder, Ilan Ohayon, also offers the relay under a commercial license, described in [COMMERCIAL.md](COMMERCIAL.md). Write to the address in that file with any question about licensing.
+The copyright holder, Ilan Ohayon, also offers the relay under a commercial license, described in [COMMERCIAL.md](COMMERCIAL.md). Open an issue at https://github.com/buccanet/buccanet-relay/issues with any question about licensing.
 
 Because the relay is also sold under that commercial license, a code contribution can only be merged once its author signs a contributor license agreement, which lets the copyright holder offer the contributed code under both licenses. The maintainers send the agreement on the pull request. Issues, bug reports and design discussions need no signature.
 
