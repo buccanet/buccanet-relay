@@ -14,6 +14,8 @@ use crate::features::keys::{self, KeysError, RelayKeys};
 use crate::features::listings::repo::ListingsRepo;
 use crate::features::log::repo::LogRepo;
 use crate::features::mailboxes::repo::MailboxesRepo;
+use crate::features::reports::email::Mailer;
+use crate::features::reports::repo::ReportsRepo;
 use crate::features::rooms::repo::RoomsRepo;
 use crate::limits::RateLimiter;
 use crate::locks::{KeyedGuard, KeyedLocks};
@@ -50,6 +52,8 @@ pub struct Limits {
     /// against anyone who tries names.
     pub handle_address: RateLimiter,
     pub handle_claim_address: RateLimiter,
+    /// Reports per device.
+    pub report: RateLimiter,
 }
 
 impl Limits {
@@ -69,6 +73,7 @@ impl Limits {
             letter_address: RateLimiter::new(120, HOUR),
             handle_address: RateLimiter::new(30, HOUR),
             handle_claim_address: RateLimiter::new(60, HOUR),
+            report: RateLimiter::new(10, HOUR),
         }
     }
 
@@ -88,6 +93,7 @@ impl Limits {
             &self.letter_address,
             &self.handle_address,
             &self.handle_claim_address,
+            &self.report,
         ];
         for limiter in limiters {
             limiter.sweep();
@@ -119,6 +125,9 @@ pub struct AppState {
     pub mailboxes: MailboxesRepo,
     pub handles: HandlesRepo,
     pub listings: ListingsRepo,
+    pub reports: ReportsRepo,
+    /// Sends each report to the operator, when the relay has the settings for it.
+    pub mailer: Option<Arc<Mailer>>,
     pub hub: Hub,
     room_locks: KeyedLocks,
     pub limits: Arc<Limits>,
@@ -141,6 +150,8 @@ impl AppState {
             mailboxes: MailboxesRepo::new(&db),
             handles: HandlesRepo::new(&db),
             listings: ListingsRepo::new(&db),
+            reports: ReportsRepo::new(&db),
+            mailer: config.reports_email.clone().map(|settings| Arc::new(Mailer::new(settings))),
             hub: Hub::default(),
             room_locks: KeyedLocks::default(),
             limits: Arc::new(Limits::new()),
@@ -155,6 +166,7 @@ impl AppState {
         self.joins.ensure_indexes().await?;
         self.mailboxes.ensure_indexes().await?;
         self.handles.ensure_indexes().await?;
+        self.reports.ensure_indexes().await?;
         self.listings.ensure_indexes().await
     }
 

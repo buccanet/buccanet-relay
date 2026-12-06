@@ -34,6 +34,10 @@ impl DevicesRepo {
         self.col.find_one(doc! { "token_hash": token_hash }).await
     }
 
+    pub async fn delete(&self, device_id: &str) -> mongodb::error::Result<()> {
+        self.col.delete_one(doc! { "_id": device_id }).await.map(|_| ())
+    }
+
     pub async fn ensure_indexes(&self) -> mongodb::error::Result<()> {
         let unique = IndexOptions::builder().unique(true).build();
         self.col.create_index(IndexModel::builder().keys(doc! { "token_hash": 1 }).options(unique).build()).await?;

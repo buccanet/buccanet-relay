@@ -1,4 +1,4 @@
-//! Devices, the relay's keys, and day credentials.
+//! Devices, their deletion, the relay's keys, and day credentials.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -9,11 +9,12 @@ use buccanet_protocol::certificate::DeviceCertificate;
 use mongodb::bson::DateTime;
 
 use super::ApiJson;
-use crate::auth::AuthDevice;
+use crate::auth::{AuthDevice, BearerToken};
 use crate::client_addr::ClientAddr;
 use crate::error::{AppError, AppResult};
 use crate::features::credentials::service::{LIMITS, issue};
 use crate::features::devices::repo::DeviceDoc;
+use crate::features::devices::service;
 use crate::state::AppState;
 use crate::tokens::{hash_token, new_token};
 
@@ -22,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/relay", get(relay))
         .route("/devices", post(register))
         .route("/devices/me/certificate", get(certificate))
+        .route("/devices/me/delete", post(delete))
         .route("/credentials", post(credential))
 }
 
@@ -30,7 +32,9 @@ async fn relay(State(state): State<AppState>) -> Json<RelayInfo> {
         certificate_key: state.keys.certificate_public.clone(),
         credential_key: state.keys.issuer_public.to_bytes(),
         limits: LIMITS,
-        features: [features::SIGNALS, features::MAILBOXES, features::HANDLES].map(str::to_string).to_vec(),
+        features: [features::SIGNALS, features::MAILBOXES, features::HANDLES, features::DELETION, features::REPORTS]
+            .map(str::to_string)
+            .to_vec(),
     })
 }
 
@@ -64,6 +68,12 @@ async fn register(
 
 async fn certificate(State(state): State<AppState>, AuthDevice(device): AuthDevice) -> AppResult<Json<DeviceCertificate>> {
     Ok(Json(certify(&state, &device)?))
+}
+
+/// Deletes the device the token names; the token names nothing afterwards, and asking again succeeds.
+async fn delete(State(state): State<AppState>, BearerToken(token_hash): BearerToken) -> AppResult<StatusCode> {
+    service::delete(&state, &token_hash).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn credential(

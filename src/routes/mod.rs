@@ -4,6 +4,7 @@ mod devices;
 mod handles;
 mod joins;
 mod mailboxes;
+mod reports;
 mod rooms;
 mod signals;
 mod stream;
@@ -54,6 +55,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .merge(signals::routes())
         .merge(mailboxes::routes())
         .merge(handles::routes())
+        .merge(reports::routes())
         .fallback(|| async { AppError::not_found("This route") })
         .layer(axum::middleware::from_fn(crate::revision::require_revision))
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))

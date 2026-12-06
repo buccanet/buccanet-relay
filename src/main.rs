@@ -36,6 +36,9 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let app = routes::router(state, &config);
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!("relay listening on {}", config.bind);
+    if config.reports_email.is_none() {
+        tracing::warn!("reports are stored and no email goes out: the REPORTS_EMAIL_ variables are not set");
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }

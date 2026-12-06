@@ -107,6 +107,15 @@ impl Hub {
         });
     }
 
+    /// Closes every stream of a device, as when the device is deleted.
+    pub fn close_device(&self, device_id: &str) {
+        let streams: Vec<String> =
+            self.inner.streams.iter().filter(|stream| stream.device_id == device_id).map(|stream| stream.key().clone()).collect();
+        for stream_id in streams {
+            self.close(&stream_id);
+        }
+    }
+
     /// True when the stream is open and belongs to the device.
     pub fn owns(&self, stream_id: &str, device_id: &str) -> bool {
         self.inner.streams.get(stream_id).is_some_and(|stream| stream.device_id == device_id)

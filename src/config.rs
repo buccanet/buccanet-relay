@@ -19,6 +19,44 @@ pub struct Config {
     pub client_ip_header: Option<HeaderName>,
     /// Seals the relay's private keys in the database (`features/keys`).
     pub keys_secret: KeysSecret,
+    /// Where each report goes to the operator; without it reports are stored only.
+    pub reports_email: Option<ReportsEmail>,
+}
+
+/// The Brevo compatible email API that sends each report to the operator (`features/reports`).
+#[derive(Clone)]
+pub struct ReportsEmail {
+    /// The `POST /v3/smtp/email` endpoint, such as https://api.grantbridge.fr/v3/smtp/email.
+    pub api_url: String,
+    /// Sent in the `api-key` header.
+    pub api_key: String,
+    pub to: String,
+    pub from: String,
+}
+
+impl std::fmt::Debug for ReportsEmail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReportsEmail")
+            .field("api_url", &self.api_url)
+            .field("to", &self.to)
+            .field("from", &self.from)
+            .finish_non_exhaustive()
+    }
+}
+
+const REPORTS_EMAIL_VARS: [&str; 4] = ["REPORTS_EMAIL_API_URL", "REPORTS_EMAIL_API_KEY", "REPORTS_EMAIL_TO", "REPORTS_EMAIL_FROM"];
+
+/// The reports email settings: all four variables, or none of them.
+fn reports_email() -> Result<Option<ReportsEmail>, ConfigError> {
+    if REPORTS_EMAIL_VARS.iter().all(|name| std::env::var(name).is_err()) {
+        return Ok(None);
+    }
+    Ok(Some(ReportsEmail {
+        api_url: required("REPORTS_EMAIL_API_URL")?,
+        api_key: required("REPORTS_EMAIL_API_KEY")?,
+        to: required("REPORTS_EMAIL_TO")?,
+        from: required("REPORTS_EMAIL_FROM")?,
+    }))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +94,7 @@ impl Config {
             },
             keys_secret: KeysSecret::from_base64(&required("RELAY_KEYS_SECRET")?)
                 .ok_or_else(|| ConfigError::Invalid("RELAY_KEYS_SECRET", "32 bytes in unpadded URL safe base64 expected".into()))?,
+            reports_email: reports_email()?,
         })
     }
 }

@@ -28,6 +28,7 @@ async fn relay() -> (AppState, String) {
         static_dir: None,
         client_ip_header: None,
         keys_secret: KeysSecret::from_base64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap(),
+        reports_email: None,
     };
     let state = AppState::connect(&config).await.unwrap();
     state.ensure_indexes().await.unwrap();

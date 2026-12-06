@@ -52,6 +52,11 @@ impl CredentialsRepo {
         Ok(doc.map_or(1, |doc| doc.count))
     }
 
+    /// Deletes the issuance records of a device.
+    pub async fn delete_device(&self, device_id: &str) -> mongodb::error::Result<()> {
+        self.issuances.delete_many(doc! { "device_id": device_id }).await.map(|_| ())
+    }
+
     /// Stores a spent tag; false when the context already holds it.
     pub async fn spend(&self, context: &[u8], tag: &[u8], expires_at: DateTime) -> mongodb::error::Result<bool> {
         let entry = TagDoc { context: context.to_vec(), tag: tag.to_vec(), expires_at };

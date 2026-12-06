@@ -71,13 +71,17 @@ The relay reads its settings from the environment. `.env.example` lists the valu
 | `MESSAGE_TTL_DAYS` | yes | none (30 in the image) | Days a sealed message stays in MongoDB before deletion |
 | `STATIC_DIR` | no | unset | Folder of a built web app. When set, the relay serves it at `/` and answers unknown paths with its `index.html` |
 | `CLIENT_IP_HEADER` | no | unset | Header that carries the client address when a reverse proxy sits in front. When unset, the relay uses the address of the TCP connection |
+| `REPORTS_EMAIL_API_URL` | no | unset | Endpoint of a Brevo compatible email API (`POST /v3/smtp/email`, such as Grantbridge's) that sends each report to the operator. The four `REPORTS_EMAIL_` variables go together; without them the relay stores reports and logs that no email goes out |
+| `REPORTS_EMAIL_API_KEY` | with the URL | unset | Key sent in the email API's `api-key` header; kept with the relay's other secrets |
+| `REPORTS_EMAIL_TO` | with the URL | unset | The operator's address that receives the reports |
+| `REPORTS_EMAIL_FROM` | with the URL | unset | Sender address of the report emails, on a domain the email API sends for |
 | `RUST_LOG` | no | unset | Extra log filter directives for `tracing_subscriber`. The relay adds an `info` level directive to them |
 
 ## API overview
 
 Every route lives under `/api/v2`, and every request names its client's protocol revision in the `buccanet-revision` header: below revision 1, or without the header, the relay answers `426 upgrade_required` with a message that says how to update (`src/revision.rs`). Bodies are JSON, binary fields are unpadded URL safe base64, and the API uses no query strings. Errors have the shape `{ "error": code, "message": text }`. Three kinds of authority reach the relay, none of which names a member of a room, and the room ones travel in the body:
 
-1. **Device token** (`Authorization: Bearer`): registration, the day's credential, streams.
+1. **Device token** (`Authorization: Bearer`): the device's certificate, the day's credential, streams, reports and the deletion of the device.
 2. **Epoch token** (`epoch`, `access`): any member of the epoch posts and reads.
 3. **Admin signature** (`admin`, `payload`): a room admin's pseudonymous key signs its acts.
 
@@ -86,6 +90,7 @@ Every route lives under `/api/v2`, and every request names its client's protocol
 | `GET /relay` | The relay's certificate key, credential key and limits |
 | `POST /devices` | Register a device from its public key; returns its token and certificate |
 | `GET /devices/me/certificate` | The calling device's certificate |
+| `POST /devices/me/delete` | Delete the calling device: its registration and credential records go and its streams close, and the token names nothing afterwards; a token that names no device also answers 204 |
 | `POST /credentials` | Take today's anonymous credential |
 | `POST /rooms` | Create a room with its first admin key and first epoch's token hash |
 | `POST /rooms/:roomId/view` | Read one room with an epoch token |
@@ -104,6 +109,7 @@ Every route lives under `/api/v2`, and every request names its client's protocol
 | `POST /letters`, `POST /letters/delete` | Leave a sealed letter in a mailbox, or delete handled letters with the mailbox's secret |
 | `POST /handles` | Leave a sealed card under a one time friend name's id for 10 minutes (`409 handle_taken` while one lives there) |
 | `POST /handles/claim` | Take the card under a friend name's id and delete it (`404 handle_unknown` once claimed or expired) |
+| `POST /reports` | Report a person to the operator with what the reporter discloses; stored 180 days and sent by email when the `REPORTS_EMAIL_` variables are set |
 
 The full contract is in [docs/PROTOCOL.md](https://github.com/buccanet/buccanet/blob/main/docs/PROTOCOL.md) of the core repository, and what the relay learns in [docs/PRIVACY.md](https://github.com/buccanet/buccanet/blob/main/docs/PRIVACY.md).
 
@@ -136,10 +142,12 @@ The relay counts each device's pace through anonymous credential presentations, 
 | Letters per client address | 120 an hour |
 | Friend names left per client address | 30 an hour |
 | Friend names claimed per client address | 60 an hour |
+| Reports per device | 10 an hour |
 | Size of one sealed message | 100 KB |
 | Size of one sealed signal | 1 KB |
 | Size of one sealed letter | 16 KB |
 | Size of one friend name's sealed card | 32 KB |
+| Size of one report | 128 KB |
 | Size of one request body | 256 KB |
 | Live streams | 4 per device, 20,000 per relay |
 
@@ -181,7 +189,7 @@ No. Clients seal every message with MLS (RFC 9420) before sending it, and the re
 
 ### How long are messages kept?
 
-The relay keeps sealed messages for `MESSAGE_TTL_DAYS`, 30 days in the Docker image and in production. MongoDB TTL indexes delete them after that. Join requests are deleted after two days, an expired invite after 7 more days, a letter after 7 days, and a friend name's card at its first claim or after 10 minutes.
+The relay keeps sealed messages for `MESSAGE_TTL_DAYS`, 30 days in the Docker image and in production. MongoDB TTL indexes delete them after that. Join requests are deleted after two days, an expired invite after 7 more days, a letter after 7 days, a friend name's card at its first claim or after 10 minutes, and a report after 180 days. A deleted device leaves nothing under its id.
 
 ### Which license is the relay under?
 

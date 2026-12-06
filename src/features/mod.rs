@@ -8,5 +8,6 @@ pub mod keys;
 pub mod listings;
 pub mod log;
 pub mod mailboxes;
+pub mod reports;
 pub mod rooms;
 pub mod signals;
