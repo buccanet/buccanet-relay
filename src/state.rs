@@ -17,6 +17,8 @@ use crate::features::mailboxes::repo::MailboxesRepo;
 use crate::features::reports::email::Mailer;
 use crate::features::reports::repo::ReportsRepo;
 use crate::features::rooms::repo::RoomsRepo;
+use crate::features::wakes::gateway::WakeGateway;
+use crate::features::wakes::repo::WakesRepo;
 use crate::limits::RateLimiter;
 use crate::locks::{KeyedGuard, KeyedLocks};
 
@@ -54,6 +56,8 @@ pub struct Limits {
     pub handle_claim_address: RateLimiter,
     /// Reports per device.
     pub report: RateLimiter,
+    /// Wake handles registered and taken back per client address.
+    pub wake_address: RateLimiter,
 }
 
 impl Limits {
@@ -74,6 +78,7 @@ impl Limits {
             handle_address: RateLimiter::new(30, HOUR),
             handle_claim_address: RateLimiter::new(60, HOUR),
             report: RateLimiter::new(10, HOUR),
+            wake_address: RateLimiter::new(600, HOUR),
         }
     }
 
@@ -94,6 +99,7 @@ impl Limits {
             &self.handle_address,
             &self.handle_claim_address,
             &self.report,
+            &self.wake_address,
         ];
         for limiter in limiters {
             limiter.sweep();
@@ -128,6 +134,9 @@ pub struct AppState {
     pub reports: ReportsRepo,
     /// Sends each report to the operator, when the relay has the settings for it.
     pub mailer: Option<Arc<Mailer>>,
+    pub wakes: WakesRepo,
+    /// The push gateway that wakes devices, when the relay has the settings for it.
+    pub wake_gateway: Option<Arc<WakeGateway>>,
     pub hub: Hub,
     room_locks: KeyedLocks,
     pub limits: Arc<Limits>,
@@ -152,6 +161,8 @@ impl AppState {
             listings: ListingsRepo::new(&db),
             reports: ReportsRepo::new(&db),
             mailer: config.reports_email.clone().map(|settings| Arc::new(Mailer::new(settings))),
+            wakes: WakesRepo::new(&db),
+            wake_gateway: config.wake_gateway.clone().map(|settings| Arc::new(WakeGateway::new(settings))),
             hub: Hub::default(),
             room_locks: KeyedLocks::default(),
             limits: Arc::new(Limits::new()),
@@ -167,6 +178,7 @@ impl AppState {
         self.mailboxes.ensure_indexes().await?;
         self.handles.ensure_indexes().await?;
         self.reports.ensure_indexes().await?;
+        self.wakes.ensure_indexes().await?;
         self.listings.ensure_indexes().await
     }
 

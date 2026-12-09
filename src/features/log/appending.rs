@@ -8,6 +8,8 @@ use crate::error::{AppError, AppResult};
 use crate::features::log::repo::EntryDoc;
 use crate::features::rooms::policy::epoch_matches;
 use crate::features::rooms::repo::{EpochChange, RoomDoc};
+use crate::features::wakes::repo::Spot;
+use crate::features::wakes::service::{kind_of, wake_later};
 use crate::locks::KeyedGuard;
 use crate::state::AppState;
 
@@ -16,6 +18,8 @@ pub struct Appender<'a> {
     state: &'a AppState,
     room: RoomDoc,
     appended: Vec<LogEntry>,
+    /// Seqs of the posts their sender marked quiet, which wake nobody.
+    quiet: Vec<u64>,
     _guard: KeyedGuard,
 }
 
@@ -24,7 +28,7 @@ impl<'a> Appender<'a> {
     pub async fn lock(state: &'a AppState, room_id: &str) -> AppResult<Appender<'a>> {
         let guard = state.lock_room(room_id).await;
         let room = state.rooms.by_id(room_id).await?.ok_or_else(|| AppError::not_found("This room"))?;
-        Ok(Self { state, room, appended: Vec::new(), _guard: guard })
+        Ok(Self { state, room, appended: Vec::new(), quiet: Vec::new(), _guard: guard })
     }
 
     pub fn room(&self) -> &RoomDoc {
@@ -38,6 +42,15 @@ impl<'a> Appender<'a> {
         self.state.rooms.set_last_seq(&self.room.id, entry.seq as i64).await?;
         self.room.last_seq = entry.seq as i64;
         self.appended.push(entry.clone());
+        Ok(entry)
+    }
+
+    /// Appends a member's post; a quiet one wakes nobody.
+    pub async fn push_post(&mut self, body: LogBody, client_message_id: String, quiet: bool) -> AppResult<LogEntry> {
+        let entry = self.push(body, Some(client_message_id)).await?;
+        if quiet {
+            self.quiet.push(entry.seq);
+        }
         Ok(entry)
     }
 
@@ -59,8 +72,13 @@ impl<'a> Appender<'a> {
         Ok(entry)
     }
 
-    /// Hands the appended entries to the streams following the room; the lock is released after.
+    /// Hands the appended entries to the streams following the room, and wakes the devices a
+    /// message or a join request concerns; the lock is released after.
     pub fn publish(self) -> RoomDoc {
+        let waking: Vec<LogEntry> = self.appended.iter().filter(|entry| !self.quiet.contains(&entry.seq)).cloned().collect();
+        if let Some(kind) = kind_of(&waking) {
+            wake_later(self.state, Spot::Room(&self.room.id), kind);
+        }
         for entry in self.appended {
             self.state.hub.publish_entry(&self.room.id, entry);
         }

@@ -75,6 +75,9 @@ The relay reads its settings from the environment. `.env.example` lists the valu
 | `REPORTS_EMAIL_API_KEY` | with the URL | unset | Key sent in the email API's `api-key` header; kept with the relay's other secrets |
 | `REPORTS_EMAIL_TO` | with the URL | unset | The operator's address that receives the reports |
 | `REPORTS_EMAIL_FROM` | with the URL | unset | Sender address of the report emails, on a domain the email API sends for |
+| `WAKE_GATEWAY_URL` | no | unset | The `POST /wake` route of the push gateway (`buccanet-push`) that wakes devices whose app is closed. The three `WAKE_` variables go together; without them the relay lists no `wakes` feature and wakes nothing |
+| `WAKE_GATEWAY_TOKEN` | with the URL | unset | Bearer token the relay names itself with to the gateway; the gateway's `WAKE_RELAY_TOKEN` |
+| `WAKE_PUBLIC_KEY` | with the URL | unset | The gateway's HPKE public key, 32 bytes in unpadded URL safe base64, which devices seal their wake handles to; `buccanet-push keygen` makes the pair |
 | `RUST_LOG` | no | unset | Extra log filter directives for `tracing_subscriber`. The relay adds an `info` level directive to them |
 
 ## API overview
@@ -106,10 +109,12 @@ Every route lives under `/api/v2`, and every request names its client's protocol
 | `POST /stream`, `POST /stream/:streamId/subscribe` | Follow rooms, requests and mailboxes live over Server Sent Events |
 | `POST /signals` | Forward a sealed signal (presence, typing, read position, an agent's step) to the members online, keeping nothing |
 | `POST /mailboxes`, `POST /mailboxes/delete` | Open a sealed mailbox under a random id, or delete it with its secret |
+| `POST /mailboxes/letters` | Read the letters waiting in a mailbox with its secret, without a stream |
 | `POST /letters`, `POST /letters/delete` | Leave a sealed letter in a mailbox, or delete handled letters with the mailbox's secret |
 | `POST /handles` | Leave a sealed card under a one time friend name's id for 10 minutes (`409 handle_taken` while one lives there) |
 | `POST /handles/claim` | Take the card under a friend name's id and delete it (`404 handle_unknown` once claimed or expired) |
 | `POST /reports` | Report a person to the operator with what the reporter discloses; stored 180 days and sent by email when the `REPORTS_EMAIL_` variables are set |
+| `POST /wakes/room`, `POST /wakes/mailbox`, `POST /wakes/delete` | Leave a wake handle, a push token sealed to the push gateway, in a room or a mailbox, or take it back; the relay hands the handles due to the gateway when a text, a join request, a letter or an answer arrives |
 
 The full contract is in [docs/PROTOCOL.md](https://github.com/buccanet/buccanet/blob/main/docs/PROTOCOL.md) of the core repository, and what the relay learns in [docs/PRIVACY.md](https://github.com/buccanet/buccanet/blob/main/docs/PRIVACY.md).
 

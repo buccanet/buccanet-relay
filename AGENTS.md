@@ -11,7 +11,7 @@ The Buccanet relay, an Axum server in Rust that orders, stores and delivers seal
 1. `src/main.rs`: startup, the `health` subcommand, graceful shutdown on SIGTERM.
 2. `src/config.rs`: every environment variable the relay reads.
 3. `src/routes/`: transport only (routing, extraction, CORS, security headers).
-4. `src/features/<feature>/`: business rules. Persistence lives in `repo.rs` files. The features are `devices`, `rooms` and `delivery`.
+4. `src/features/<feature>/`: business rules. Persistence lives in `repo.rs` files. The features include `devices`, `rooms`, `delivery` and `wakes`, which hands the push gateway the wake handles due.
 5. `src/auth.rs`, `src/client_addr.rs`, `src/limits.rs`, `src/locks.rs`, `src/tokens.rs`: bearer authentication, client address, rate limits, per key locks, token hashing.
 6. `vendor/buccanet`: the core as a git submodule, pinned to a core commit. The relay uses its `buccanet-protocol` crate for the protocol types. Do not edit it from this repository.
 

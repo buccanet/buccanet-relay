@@ -7,6 +7,7 @@ use buccanet_protocol::crypto::sha256;
 use buccanet_protocol::framing::is_welcome;
 use buccanet_protocol::join_seal::SEALED_FOR_MAX;
 use buccanet_protocol::log::LogBody;
+use buccanet_protocol::wake::WakeKind;
 use mongodb::bson::DateTime;
 
 use crate::error::{AppError, AppResult};
@@ -16,6 +17,8 @@ use crate::features::joins::repo::{Approval, RequestDoc};
 use crate::features::log::appending::Appender;
 use crate::features::rooms::policy::{RequestVia, has_room_for_one_more, pending_cap, post_limit};
 use crate::features::rooms::repo::RoomDoc;
+use crate::features::wakes::repo::Spot;
+use crate::features::wakes::service::{check_request_wake, register_request, wake_later};
 use crate::state::AppState;
 
 /// Largest sealed request, every admin's part included.
@@ -51,6 +54,9 @@ async fn check_waiting_list(state: &AppState, room: &RoomDoc, via: RequestVia) -
 /// Records a sealed request into the room and tells its admins through the room's log.
 pub async fn request_into(state: &AppState, room: &RoomDoc, via: RequestVia, input: RequestJoin) -> AppResult<JoinRequested> {
     let sealed = check_request(room, &input)?;
+    if let Some(wake) = &input.wake {
+        check_request_wake(state, wake)?;
+    }
     check_waiting_list(state, room, via).await?;
     spend(state, &input.presentation, &joining(&room.id)).await?;
     let request = RequestDoc {
@@ -67,6 +73,9 @@ pub async fn request_into(state: &AppState, room: &RoomDoc, via: RequestVia, inp
         post_limit: None,
     };
     state.joins.insert_request(&request).await?;
+    if let Some(wake) = &input.wake {
+        register_request(state, &request.id, wake).await?;
+    }
     let mut log = Appender::lock(state, &room.id).await?;
     log.push(LogBody::RequestArrived { request_id: request.id.clone() }, None).await?;
     log.publish();
@@ -145,6 +154,7 @@ pub async fn approve(state: &AppState, room_id: &str, input: Approve) -> AppResu
     if let Some(request) = state.joins.request(&input.request_id).await? {
         state.hub.publish_request(&input.request_id, status(&request));
     }
+    wake_later(state, Spot::Request(&input.request_id), WakeKind::Decision);
     Ok(buccanet_protocol::api::Accepted { seq: commit.seq, epoch: commit.epoch + 1 })
 }
 
@@ -158,5 +168,6 @@ pub async fn reject(state: &AppState, room_id: &str, request_id: &str) -> AppRes
     if let Some(request) = state.joins.request(request_id).await? {
         state.hub.publish_request(request_id, status(&request));
     }
+    wake_later(state, Spot::Request(request_id), WakeKind::Decision);
     Ok(())
 }

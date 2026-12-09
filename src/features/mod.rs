@@ -11,3 +11,4 @@ pub mod mailboxes;
 pub mod reports;
 pub mod rooms;
 pub mod signals;
+pub mod wakes;

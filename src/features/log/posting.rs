@@ -77,7 +77,7 @@ pub async fn post(state: &AppState, room_id: &str, client: &str, input: PostMess
         ));
     }
     let body = LogBody::Message { kind: MessageKind::Application, mls_message: input.mls_message, next_access_hash: None };
-    let entry = log.push(body, Some(input.client_message_id)).await?;
+    let entry = log.push_post(body, input.client_message_id, input.quiet).await?;
     log.publish();
     Ok(Accepted { seq: entry.seq, epoch: entry.epoch })
 }

@@ -8,6 +8,7 @@ mod reports;
 mod rooms;
 mod signals;
 mod stream;
+mod wakes;
 
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
@@ -56,6 +57,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .merge(mailboxes::routes())
         .merge(handles::routes())
         .merge(reports::routes())
+        .merge(wakes::routes())
         .fallback(|| async { AppError::not_found("This route") })
         .layer(axum::middleware::from_fn(crate::revision::require_revision))
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))

@@ -6,13 +6,17 @@ use buccanet_protocol::b64;
 use buccanet_protocol::crypto::sha256;
 use buccanet_protocol::log::StreamRecord;
 use buccanet_protocol::mailbox::{
-    CreateMailbox, DeleteLetters, LETTERS_PER_MAILBOX, MAILBOX_ID_BYTES, PostLetter, SEALED_LETTER_MAX, WatchMailbox,
+    CreateMailbox, DeleteLetters, LETTERS_PER_MAILBOX, MAILBOX_ID_BYTES, PostLetter, SEALED_LETTER_MAX, WaitingLetter, WaitingLetters,
+    WatchMailbox,
 };
+use buccanet_protocol::wake::WakeKind;
 use mongodb::bson::DateTime;
 
 use super::repo::{LetterDoc, MailboxDoc};
 use crate::error::{AppError, AppResult};
 use crate::features::credentials::service::{lettering, mailboxing, spend, today};
+use crate::features::wakes::repo::Spot;
+use crate::features::wakes::service::wake_later;
 use crate::state::AppState;
 
 fn today_midnight() -> DateTime {
@@ -61,6 +65,7 @@ pub async fn post_letter(state: &AppState, client: &str, input: PostLetter) -> A
     };
     state.mailboxes.insert_letter(&letter).await?;
     state.hub.publish_letter(&mailbox_id, record(&input.mailbox_id, letter));
+    wake_later(state, Spot::Mailbox(&mailbox_id), WakeKind::Invitation);
     Ok(())
 }
 
@@ -72,6 +77,17 @@ pub fn record(mailbox_id: &[u8], letter: LetterDoc) -> StreamRecord {
 pub async fn owned(state: &AppState, watch: &WatchMailbox) -> AppResult<MailboxDoc> {
     let mailbox = state.mailboxes.mailbox(&b64::encode(&watch.mailbox_id)).await?;
     mailbox.filter(|mailbox| mailbox.secret_hash == sha256(&watch.secret)).ok_or_else(|| AppError::not_found("This mailbox"))
+}
+
+/// The letters waiting in a mailbox, read by its owner without a stream, as a device woken by a
+/// push does. Reading counts as following.
+pub async fn waiting(state: &AppState, watch: &WatchMailbox) -> AppResult<WaitingLetters> {
+    let mailbox = owned(state, watch).await?;
+    state.mailboxes.mark_followed(&mailbox.id, today_midnight()).await?;
+    let letters = state.mailboxes.letters(&mailbox.id).await?;
+    Ok(WaitingLetters {
+        letters: letters.into_iter().map(|letter| WaitingLetter { letter_id: letter.id, sealed: letter.sealed }).collect(),
+    })
 }
 
 /// The letters waiting in a mailbox its owner follows, and the day it was followed.

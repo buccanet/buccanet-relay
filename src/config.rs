@@ -21,6 +21,38 @@ pub struct Config {
     pub keys_secret: KeysSecret,
     /// Where each report goes to the operator; without it reports are stored only.
     pub reports_email: Option<ReportsEmail>,
+    /// The push gateway that wakes devices; without it the relay wakes nothing.
+    pub wake_gateway: Option<WakeGatewaySettings>,
+}
+
+/// The push gateway (`features/wakes`): where the relay posts the handles due, the token it
+/// names itself with, and the gateway's HPKE public key that devices seal their handles to.
+#[derive(Clone)]
+pub struct WakeGatewaySettings {
+    pub url: String,
+    pub token: String,
+    pub public_key: Vec<u8>,
+}
+
+impl std::fmt::Debug for WakeGatewaySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WakeGatewaySettings").field("url", &self.url).finish_non_exhaustive()
+    }
+}
+
+const WAKE_GATEWAY_VARS: [&str; 3] = ["WAKE_GATEWAY_URL", "WAKE_GATEWAY_TOKEN", "WAKE_PUBLIC_KEY"];
+
+/// The push gateway settings: all three variables, or none of them.
+fn wake_gateway() -> Result<Option<WakeGatewaySettings>, ConfigError> {
+    if WAKE_GATEWAY_VARS.iter().all(|name| std::env::var(name).is_err()) {
+        return Ok(None);
+    }
+    let key = required("WAKE_PUBLIC_KEY")?;
+    let public_key = buccanet_protocol::b64::decode(&key)
+        .ok()
+        .filter(|bytes| bytes.len() == 32)
+        .ok_or_else(|| ConfigError::Invalid("WAKE_PUBLIC_KEY", "32 bytes in unpadded URL safe base64 expected".into()))?;
+    Ok(Some(WakeGatewaySettings { url: required("WAKE_GATEWAY_URL")?, token: required("WAKE_GATEWAY_TOKEN")?, public_key }))
 }
 
 /// The Brevo compatible email API that sends each report to the operator (`features/reports`).
@@ -95,6 +127,7 @@ impl Config {
             keys_secret: KeysSecret::from_base64(&required("RELAY_KEYS_SECRET")?)
                 .ok_or_else(|| ConfigError::Invalid("RELAY_KEYS_SECRET", "32 bytes in unpadded URL safe base64 expected".into()))?,
             reports_email: reports_email()?,
+            wake_gateway: wake_gateway()?,
         })
     }
 }

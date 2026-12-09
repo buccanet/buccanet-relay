@@ -28,13 +28,15 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn relay(State(state): State<AppState>) -> Json<RelayInfo> {
+    let wake_key = state.wake_gateway.as_ref().map(|gateway| gateway.public_key().to_vec());
+    let wakes = wake_key.as_ref().map(|_| features::WAKES);
+    let features = [features::SIGNALS, features::MAILBOXES, features::HANDLES, features::DELETION, features::REPORTS];
     Json(RelayInfo {
         certificate_key: state.keys.certificate_public.clone(),
         credential_key: state.keys.issuer_public.to_bytes(),
         limits: LIMITS,
-        features: [features::SIGNALS, features::MAILBOXES, features::HANDLES, features::DELETION, features::REPORTS]
-            .map(str::to_string)
-            .to_vec(),
+        features: features.into_iter().chain(wakes).map(str::to_string).collect(),
+        wake_key,
     })
 }
 
