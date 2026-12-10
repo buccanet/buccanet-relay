@@ -1,6 +1,6 @@
 //! Pure room rules, tested without a database.
 
-use buccanet_protocol::api::RoomPolicy;
+use buccanet_protocol::api::{NO_AGENT_BURST, RoomPolicy};
 
 use crate::features::credentials::service::LIMITS;
 
@@ -15,8 +15,8 @@ pub fn validate_policy(policy: &RoomPolicy) -> Result<(), String> {
     if !(2..=MAX_MEMBERS_LIMIT).contains(&policy.max_members) {
         return Err(format!("maxMembers must be between 2 and {MAX_MEMBERS_LIMIT}."));
     }
-    if !(1..=AGENT_BURST_LIMIT).contains(&policy.agent_burst) {
-        return Err(format!("agentBurst must be between 1 and {AGENT_BURST_LIMIT}."));
+    if policy.agent_burst != NO_AGENT_BURST && !(1..=AGENT_BURST_LIMIT).contains(&policy.agent_burst) {
+        return Err(format!("agentBurst must be between 1 and {AGENT_BURST_LIMIT}, or {NO_AGENT_BURST} for no limit."));
     }
     Ok(())
 }
@@ -83,5 +83,7 @@ mod tests {
         assert!(validate_policy(&policy()).is_ok());
         assert!(validate_policy(&RoomPolicy { max_members: 1, ..policy() }).is_err());
         assert!(validate_policy(&RoomPolicy { agent_burst: 0, ..policy() }).is_err());
+        assert!(validate_policy(&RoomPolicy { agent_burst: AGENT_BURST_LIMIT + 1, ..policy() }).is_err());
+        assert!(validate_policy(&RoomPolicy { agent_burst: NO_AGENT_BURST, ..policy() }).is_ok());
     }
 }
