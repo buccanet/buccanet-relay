@@ -60,7 +60,7 @@ pub async fn post(state: &AppState, room_id: &str, client: &str, input: PostMess
     }
     let room = authorize_current(state, room_id, &input.access).await?;
     check_framing(&room, &input.mls_message)?;
-    let spending = posting(room_id, input.minute, post_limit(room.listed))?;
+    let spending = posting(room_id, input.minute, post_limit(room.listed), input.media && !room.listed)?;
     for presentation in &input.presentations {
         spend(state, presentation, &spending).await?;
     }

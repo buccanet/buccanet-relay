@@ -23,6 +23,7 @@ pub const LIMITS: Limits = Limits {
     letter: 10,
     handle: 5,
     handle_claim: 10,
+    media: 960,
 };
 
 pub fn now_secs() -> u64 {
@@ -81,13 +82,16 @@ fn ends_in(secs: u64) -> DateTime {
 }
 
 /// Posting in a room during `minute`, which must be the relay's current minute or a neighbour.
-pub fn posting(room_id: &str, minute: u64, limit: u32) -> AppResult<Spending> {
+/// The posting pace of a room for one minute: its media pace for a chunk of an attachment in a
+/// room that is not listed, its posting pace otherwise.
+pub fn posting(room_id: &str, minute: u64, limit: u32, media: bool) -> AppResult<Spending> {
     let now = now_secs() / 60;
     if minute + 1 < now || minute > now + 1 {
         return Err(AppError::invalid("The posting minute is too far from the relay's clock."));
     }
+    let (context, limit) = if media { (context::media(room_id, minute), LIMITS.media) } else { (context::post(room_id, minute), limit) };
     Ok(Spending {
-        context: context::post(room_id, minute),
+        context,
         limit,
         ends_at: ends_in(180),
         over_limit: "This device reached the room's pace for this minute. Wait a little.",
