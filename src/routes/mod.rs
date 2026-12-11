@@ -27,13 +27,14 @@ use crate::state::AppState;
 const BODY_LIMIT_BYTES: usize = 256 * 1024;
 
 /// The web app served from this origin loads its scripts, styles, fonts and WebAssembly from
-/// the origin only, and talks to nothing else. Images also come from `blob:` URLs: profile photos
-/// arrive sealed and the app shows each decrypted photo through an object URL. Cloudflare Web
+/// the origin only, and talks to nothing else. Images, videos and voice messages also come from
+/// `blob:` URLs: they arrive sealed and the app shows or plays each decrypted one through an
+/// object URL. Cloudflare Web
 /// Analytics, which the edge injects in front of the public relay, loads its beacon from
 /// static.cloudflareinsights.com and reports to cloudflareinsights.com; the owner allows it for now.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
     script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; \
-    font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://cloudflareinsights.com; \
+    font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cloudflareinsights.com; \
     object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
 /// JSON body whose rejection is a regular `{error, message}` answer.
