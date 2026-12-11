@@ -69,6 +69,7 @@ The relay reads its settings from the environment. `.env.example` lists the valu
 | `PUBLIC_ORIGIN` | yes | none | Public origin of the web app. Invite links start with it, and it is the one origin CORS allows |
 | `RELAY_KEYS_SECRET` | yes | none | 32 random bytes in unpadded URL safe base64 (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`). The relay's certificate key and credential issuer key are stored in MongoDB sealed under it with AES-256-GCM, so a copy of the database alone yields neither. Keys stored in clear by an older relay are sealed on the first start. Without it the relay cannot open its keys and does not start, so it is kept with the relay's other secrets |
 | `MESSAGE_TTL_DAYS` | yes | none (30 in the image) | Days a sealed message stays in MongoDB before deletion |
+| `LIMITS_SCALE` | no | 1 | Multiplies every rate limit, up to 1000, for a local test relay that registers many devices from one address; leave it unset in production |
 | `STATIC_DIR` | no | unset | Folder of a built web app. When set, the relay serves it at `/` and answers unknown paths with its `index.html` |
 | `CLIENT_IP_HEADER` | no | unset | Header that carries the client address when a reverse proxy sits in front. When unset, the relay uses the address of the TCP connection |
 | `REPORTS_EMAIL_API_URL` | no | unset | Endpoint of a Brevo compatible email API (`POST /v3/smtp/email`, such as Grantbridge's) that sends each report to the operator. The four `REPORTS_EMAIL_` variables go together; without them the relay stores reports and logs that no email goes out |

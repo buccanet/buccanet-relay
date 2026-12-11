@@ -61,24 +61,25 @@ pub struct Limits {
 }
 
 impl Limits {
-    fn new() -> Self {
+    fn new(scale: u32) -> Self {
+        let per = |count: u64| count.saturating_mul(u64::from(scale));
         Self {
-            device: RateLimiter::new(600, MINUTE),
-            register: RateLimiter::new(30, HOUR),
-            preview: RateLimiter::new(120, MINUTE),
-            create: RateLimiter::new(30, HOUR),
-            join: RateLimiter::new(30, HOUR),
-            room: RateLimiter::new(300, MINUTE),
-            post_address: RateLimiter::new(600, MINUTE),
-            member: RateLimiter::new(1200, MINUTE),
-            signal_room: RateLimiter::new(600, MINUTE),
-            signal_address: RateLimiter::new(1200, MINUTE),
-            mailbox_address: RateLimiter::new(30, HOUR),
-            letter_address: RateLimiter::new(120, HOUR),
-            handle_address: RateLimiter::new(30, HOUR),
-            handle_claim_address: RateLimiter::new(60, HOUR),
-            report: RateLimiter::new(10, HOUR),
-            wake_address: RateLimiter::new(600, HOUR),
+            device: RateLimiter::new(per(600), MINUTE),
+            register: RateLimiter::new(per(30), HOUR),
+            preview: RateLimiter::new(per(120), MINUTE),
+            create: RateLimiter::new(per(30), HOUR),
+            join: RateLimiter::new(per(30), HOUR),
+            room: RateLimiter::new(per(300), MINUTE),
+            post_address: RateLimiter::new(per(600), MINUTE),
+            member: RateLimiter::new(per(1200), MINUTE),
+            signal_room: RateLimiter::new(per(600), MINUTE),
+            signal_address: RateLimiter::new(per(1200), MINUTE),
+            mailbox_address: RateLimiter::new(per(30), HOUR),
+            letter_address: RateLimiter::new(per(120), HOUR),
+            handle_address: RateLimiter::new(per(30), HOUR),
+            handle_claim_address: RateLimiter::new(per(60), HOUR),
+            report: RateLimiter::new(per(10), HOUR),
+            wake_address: RateLimiter::new(per(600), HOUR),
         }
     }
 
@@ -165,7 +166,7 @@ impl AppState {
             wake_gateway: config.wake_gateway.clone().map(|settings| Arc::new(WakeGateway::new(settings))),
             hub: Hub::default(),
             room_locks: KeyedLocks::default(),
-            limits: Arc::new(Limits::new()),
+            limits: Arc::new(Limits::new(config.limits_scale)),
         })
     }
 

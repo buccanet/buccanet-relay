@@ -30,6 +30,7 @@ async fn relay() -> (AppState, String) {
         keys_secret: KeysSecret::from_base64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap(),
         reports_email: None,
         wake_gateway: None,
+        limits_scale: 1,
     };
     let state = AppState::connect(&config).await.unwrap();
     state.ensure_indexes().await.unwrap();

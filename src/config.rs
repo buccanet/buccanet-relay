@@ -23,7 +23,13 @@ pub struct Config {
     pub reports_email: Option<ReportsEmail>,
     /// The push gateway that wakes devices; without it the relay wakes nothing.
     pub wake_gateway: Option<WakeGatewaySettings>,
+    /// Multiplies every rate limit, from 1 (production) to `LIMITS_SCALE_MAX`, so a local test
+    /// relay lets many devices register from one address.
+    pub limits_scale: u32,
 }
+
+/// The largest `LIMITS_SCALE` the relay takes.
+pub const LIMITS_SCALE_MAX: u32 = 1000;
 
 /// The push gateway (`features/wakes`): where the relay posts the handles due, the token it
 /// names itself with, and the gateway's HPKE public key that devices seal their handles to.
@@ -128,6 +134,16 @@ impl Config {
                 .ok_or_else(|| ConfigError::Invalid("RELAY_KEYS_SECRET", "32 bytes in unpadded URL safe base64 expected".into()))?,
             reports_email: reports_email()?,
             wake_gateway: wake_gateway()?,
+            limits_scale: limits_scale()?,
         })
+    }
+}
+
+/// `LIMITS_SCALE`, 1 when unset.
+fn limits_scale() -> Result<u32, ConfigError> {
+    let Ok(raw) = std::env::var("LIMITS_SCALE") else { return Ok(1) };
+    match raw.parse::<u32>() {
+        Ok(scale) if (1..=LIMITS_SCALE_MAX).contains(&scale) => Ok(scale),
+        _ => Err(ConfigError::Invalid("LIMITS_SCALE", raw)),
     }
 }
