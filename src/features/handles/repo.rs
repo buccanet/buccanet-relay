@@ -4,14 +4,11 @@
 use std::time::Duration;
 
 use mongodb::bson::{DateTime, doc};
-use mongodb::error::{ErrorKind, WriteFailure};
 use mongodb::{Collection, Database};
 use serde::{Deserialize, Serialize};
 
+use crate::mongo::is_duplicate_key;
 use crate::ttl::ensure_ttl;
-
-/// MongoDB's code for a duplicate key.
-const DUPLICATE_KEY: i32 = 11000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HandleDoc {
@@ -42,9 +39,7 @@ impl HandlesRepo {
         self.handles.delete_one(doc! { "_id": &handle.id, "expires_at": { "$lte": DateTime::now() } }).await?;
         match self.handles.insert_one(handle).await {
             Ok(_) => Ok(true),
-            Err(error) if matches!(error.kind.as_ref(), ErrorKind::Write(WriteFailure::WriteError(write)) if write.code == DUPLICATE_KEY) => {
-                Ok(false)
-            }
+            Err(error) if is_duplicate_key(&error) => Ok(false),
             Err(error) => Err(error),
         }
     }

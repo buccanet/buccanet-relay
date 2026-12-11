@@ -7,6 +7,7 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::mongo::is_duplicate_key;
 use crate::ttl::ensure_ttl;
 
 /// Entries one read returns at most.
@@ -89,6 +90,10 @@ impl EntryDoc {
         };
         LogEntry { seq: self.seq as u64, epoch: self.epoch as u64, body }
     }
+
+    pub fn seq(&self) -> i64 {
+        self.seq
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,8 +116,19 @@ impl LogRepo {
         Self { entries: db.collection("log"), stale_tags: db.collection("stale_tags"), ttl }
     }
 
-    pub async fn insert(&self, entry: &EntryDoc) -> mongodb::error::Result<()> {
-        self.entries.insert_one(entry).await.map(|_| ())
+    /// Stores an entry; false when the room already holds an entry at its seq.
+    pub async fn insert(&self, entry: &EntryDoc) -> mongodb::error::Result<bool> {
+        match self.entries.insert_one(entry).await {
+            Ok(_) => Ok(true),
+            Err(error) if is_duplicate_key(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The highest seq the room's log holds, 0 for an empty log.
+    pub async fn last_seq(&self, room_id: &str) -> mongodb::error::Result<i64> {
+        let last = self.entries.find_one(doc! { "room_id": room_id }).sort(doc! { "seq": -1 }).await?;
+        Ok(last.map_or(0, |entry| entry.seq()))
     }
 
     pub async fn by_client_id(&self, room_id: &str, client_message_id: &str) -> mongodb::error::Result<Option<LogEntry>> {

@@ -10,13 +10,11 @@ use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 
+use crate::mongo::is_duplicate_key;
 use crate::ttl::ensure_ttl;
 
 /// A mailbox nobody followed for this long is deleted with its letters.
 const UNFOLLOWED_KEPT: Duration = Duration::from_secs(90 * 86_400);
-/// MongoDB's code for a duplicate key.
-const DUPLICATE_KEY: i32 = 11000;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MailboxDoc {
     #[serde(rename = "_id")]
@@ -59,9 +57,7 @@ impl MailboxesRepo {
     pub async fn insert_mailbox(&self, mailbox: &MailboxDoc) -> mongodb::error::Result<bool> {
         match self.mailboxes.insert_one(mailbox).await {
             Ok(_) => Ok(true),
-            Err(error) if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(write)) if write.code == DUPLICATE_KEY) => {
-                Ok(false)
-            }
+            Err(error) if is_duplicate_key(&error) => Ok(false),
             Err(error) => Err(error),
         }
     }

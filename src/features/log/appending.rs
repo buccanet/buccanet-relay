@@ -1,6 +1,8 @@
 //! Appends to a room's log under the room lock, then hands the new entries to the open streams
 //! that follow the room.
 
+use axum::http::StatusCode;
+use buccanet_protocol::api::codes;
 use buccanet_protocol::framing::read_framing;
 use buccanet_protocol::log::{LogBody, LogEntry, MessageKind};
 
@@ -35,10 +37,19 @@ impl<'a> Appender<'a> {
         &self.room
     }
 
-    /// Appends an entry of the current epoch.
+    /// Appends an entry of the current epoch. A room whose count of entries fell behind its log,
+    /// as when a request ended between storing an entry and counting it, is counted again from
+    /// the log first, so its next entry takes the next free seq.
     pub async fn push(&mut self, body: LogBody, client_message_id: Option<String>) -> AppResult<LogEntry> {
-        let entry = LogEntry { seq: (self.room.last_seq + 1) as u64, epoch: self.room.epoch as u64, body };
-        self.state.log.insert(&EntryDoc::new(&self.room.id, &entry, client_message_id)).await?;
+        let mut entry = LogEntry { seq: (self.room.last_seq + 1) as u64, epoch: self.room.epoch as u64, body };
+        if !self.state.log.insert(&EntryDoc::new(&self.room.id, &entry, client_message_id.clone())).await? {
+            self.room.last_seq = self.state.log.last_seq(&self.room.id).await?;
+            entry.seq = (self.room.last_seq + 1) as u64;
+            if !self.state.log.insert(&EntryDoc::new(&self.room.id, &entry, client_message_id)).await? {
+                let message = "The room's log is busy. Try again in a moment.";
+                return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, codes::INTERNAL, message));
+            }
+        }
         self.state.rooms.set_last_seq(&self.room.id, entry.seq as i64).await?;
         self.room.last_seq = entry.seq as i64;
         self.appended.push(entry.clone());

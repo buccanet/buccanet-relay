@@ -5,3 +5,6 @@ pub mod appending;
 pub mod posting;
 pub mod reading;
 pub mod repo;
+
+#[cfg(test)]
+mod tests;
