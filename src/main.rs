@@ -17,7 +17,6 @@ mod ttl;
 use std::net::SocketAddr;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -71,12 +70,23 @@ async fn health() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Stops on Ctrl+C or on the SIGTERM a container runtime sends.
+/// Stops on Ctrl+C, or on the SIGTERM a container runtime sends where there is one.
 async fn shutdown() {
-    let mut terminate = signal(SignalKind::terminate()).expect("the SIGTERM handler installs");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
+        () = terminated() => {}
     }
     tracing::info!("relay stopping");
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+    signal(SignalKind::terminate()).expect("the SIGTERM handler installs").recv().await;
+}
+
+/// Windows has no SIGTERM: Ctrl+C alone stops the relay, as on the CI runner that tests the app.
+#[cfg(not(unix))]
+async fn terminated() {
+    std::future::pending::<()>().await;
 }
