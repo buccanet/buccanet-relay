@@ -101,7 +101,7 @@ Every route lives under `/api/v2`, and every request names its client's protocol
 | `POST /rooms/:roomId/messages` | Post a sealed MLS message |
 | `POST /rooms/:roomId/log`, `POST /sync` | Read one room's log, or many rooms', one epoch at a time |
 | `POST /rooms/:roomId/invites` | Create an invite link |
-| `POST /rooms/:roomId/admin` | An admin's signed act: approve, reject, remove, set admins, add an admin key, read the sealed requests, revoke an invite, list or unlist |
+| `POST /rooms/:roomId/admin` | An admin's signed act: approve, reject, remove, set admins, add an admin key, read the sealed requests, revoke an invite, list or unlist, take the room policy its group now carries |
 | `GET /invites/:token` | Preview an invite, with the admins' request keys |
 | `POST /invites/:token/requests` | Ask to join with a request sealed to the admins |
 | `GET /listings/:slug` | Read a listed room, with the admins' request keys |

@@ -11,6 +11,7 @@ use crate::features::log::appending::Appender;
 use crate::features::rooms::admin_auth::authorize;
 use crate::features::rooms::policy::{ADMIN_KEYS_MAX, KEY_BYTES};
 use crate::features::rooms::repo::AdminKeyDoc;
+use crate::features::rooms::service as rooms;
 use crate::state::AppState;
 
 fn to_json<T: serde::Serialize>(value: &T) -> Value {
@@ -37,6 +38,7 @@ pub async fn act(state: &AppState, room_id: &str, signed: Signed) -> AppResult<V
         AdminAction::RevokeInvite { invite_id } => invites::revoke(state, &room, &invite_id).await.map(|_| json!({})),
         AdminAction::SetListing(input) => Ok(to_json(&listings::set(state, &room, input).await?)),
         AdminAction::Unlist => listings::unlist(state, &room).await.map(|_| json!({})),
+        AdminAction::SetPolicy { policy } => rooms::set_policy(state, &room, policy).await.map(|_| json!({})),
     }
 }
 

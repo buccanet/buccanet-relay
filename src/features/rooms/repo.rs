@@ -135,6 +135,11 @@ impl RoomsRepo {
         self.rooms.update_one(doc! { "_id": id }, doc! { "$pull": { "admins": { "key": { "$in": keys } } } }).await.map(|_| ())
     }
 
+    pub async fn set_policy(&self, id: &str, policy: &RoomPolicy) -> mongodb::error::Result<()> {
+        let policy = mongodb::bson::to_bson(policy).expect("policies serialize");
+        self.rooms.update_one(doc! { "_id": id }, doc! { "$set": { "policy": policy } }).await.map(|_| ())
+    }
+
     pub async fn set_listed(&self, id: &str, listed: bool) -> mongodb::error::Result<()> {
         self.rooms.update_one(doc! { "_id": id }, doc! { "$set": { "listed": listed } }).await.map(|_| ())
     }

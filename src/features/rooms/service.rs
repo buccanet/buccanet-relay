@@ -1,11 +1,11 @@
 //! Creating rooms and what a member reads of one.
 
-use buccanet_protocol::api::{CreateRoom, RoomCreated, RoomView};
+use buccanet_protocol::api::{CreateRoom, RoomCreated, RoomPolicy, RoomView};
 use mongodb::bson::DateTime;
 
 use crate::error::{AppError, AppResult};
 use crate::features::credentials::service::{creating, spend};
-use crate::features::rooms::policy::{KEY_BYTES, post_limit, validate_policy};
+use crate::features::rooms::policy::{KEY_BYTES, post_limit, validate_policy, validate_policy_change};
 use crate::features::rooms::repo::{EpochDoc, RoomDoc};
 use crate::state::AppState;
 
@@ -56,4 +56,11 @@ pub async fn create(state: &AppState, input: CreateRoom) -> AppResult<RoomCreate
         _ => error.into(),
     })?;
     Ok(RoomCreated { room_id: room.id })
+}
+
+/// Takes the policy a room's group now carries, as an admin sends it: the relay keeps it for an
+/// invite preview's approval, its member cap and a listing's seats.
+pub async fn set_policy(state: &AppState, room: &RoomDoc, policy: RoomPolicy) -> AppResult<()> {
+    validate_policy_change(&policy, room.member_count).map_err(AppError::invalid)?;
+    state.rooms.set_policy(&room.id, &policy).await.map_err(Into::into)
 }

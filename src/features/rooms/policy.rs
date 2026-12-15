@@ -1,22 +1,23 @@
 //! Pure room rules, tested without a database.
 
-use buccanet_protocol::api::{NO_AGENT_BURST, RoomPolicy};
+use buccanet_protocol::api::RoomPolicy;
 
 use crate::features::credentials::service::LIMITS;
-
-pub const MAX_MEMBERS_LIMIT: u32 = 1000;
-pub const AGENT_BURST_LIMIT: u32 = 10_000;
 /// Admin keys a room holds at most.
 pub const ADMIN_KEYS_MAX: usize = 32;
 /// Bytes of an Ed25519 or X25519 public key.
 pub const KEY_BYTES: usize = 32;
 
 pub fn validate_policy(policy: &RoomPolicy) -> Result<(), String> {
-    if !(2..=MAX_MEMBERS_LIMIT).contains(&policy.max_members) {
-        return Err(format!("maxMembers must be between 2 and {MAX_MEMBERS_LIMIT}."));
-    }
-    if policy.agent_burst != NO_AGENT_BURST && !(1..=AGENT_BURST_LIMIT).contains(&policy.agent_burst) {
-        return Err(format!("agentBurst must be between 1 and {AGENT_BURST_LIMIT}, or {NO_AGENT_BURST} for no limit."));
+    policy.check()
+}
+
+/// A policy an admin sets on a room that exists: within the bounds, and with a seat for every
+/// member the room holds.
+pub fn validate_policy_change(policy: &RoomPolicy, member_count: i64) -> Result<(), String> {
+    policy.check()?;
+    if (policy.max_members as i64) < member_count {
+        return Err(format!("This room holds {member_count} members already."));
     }
     Ok(())
 }
@@ -54,6 +55,8 @@ pub fn post_limit(listed: bool) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use buccanet_protocol::api::{AGENT_BURST_LIMIT, MAX_MEMBERS_LIMIT, NO_AGENT_BURST};
+
     use super::*;
 
     fn policy() -> RoomPolicy {
@@ -85,5 +88,12 @@ mod tests {
         assert!(validate_policy(&RoomPolicy { agent_burst: 0, ..policy() }).is_err());
         assert!(validate_policy(&RoomPolicy { agent_burst: AGENT_BURST_LIMIT + 1, ..policy() }).is_err());
         assert!(validate_policy(&RoomPolicy { agent_burst: NO_AGENT_BURST, ..policy() }).is_ok());
+    }
+
+    #[test]
+    fn a_policy_change_keeps_a_seat_for_every_member() {
+        assert!(validate_policy_change(&RoomPolicy { approval: false, ..policy() }, 3).is_ok());
+        assert!(validate_policy_change(&RoomPolicy { max_members: 2, ..policy() }, 3).is_err());
+        assert!(validate_policy_change(&RoomPolicy { max_members: MAX_MEMBERS_LIMIT + 1, ..policy() }, 3).is_err());
     }
 }
