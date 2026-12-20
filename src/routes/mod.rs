@@ -27,14 +27,19 @@ use crate::state::AppState;
 const BODY_LIMIT_BYTES: usize = 256 * 1024;
 
 /// The web app served from this origin loads its scripts, styles, fonts and WebAssembly from
-/// the origin only, and talks to nothing else. Images, videos and voice messages also come from
-/// `blob:` URLs: they arrive sealed and the app shows or plays each decrypted one through an
-/// object URL. Cloudflare Web
+/// the origin only. Images, videos and voice messages also come from `blob:` URLs: they arrive
+/// sealed and the app shows or plays each decrypted one through an object URL. Cloudflare Web
 /// Analytics, which the edge injects in front of the public relay, loads its beacon from
 /// static.cloudflareinsights.com and reports to cloudflareinsights.com; the owner allows it for now.
+/// The AI Connect client of the web app (@tensorpass/aiconnect 0.1.25) sends its site key's beacons
+/// to plan.tensorpass.app, and reaches the TensorPass app for Android on the loopback ports 47760
+/// to 47769, which its landing on the home page needs.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
     script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; \
-    font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cloudflareinsights.com; \
+    font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+    connect-src 'self' https://cloudflareinsights.com https://plan.tensorpass.app \
+    ws://127.0.0.1:47760 ws://127.0.0.1:47761 ws://127.0.0.1:47762 ws://127.0.0.1:47763 ws://127.0.0.1:47764 \
+    ws://127.0.0.1:47765 ws://127.0.0.1:47766 ws://127.0.0.1:47767 ws://127.0.0.1:47768 ws://127.0.0.1:47769; \
     object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
 /// JSON body whose rejection is a regular `{error, message}` answer.
